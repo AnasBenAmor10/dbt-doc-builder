@@ -24,6 +24,20 @@
     });
     return out;
   }
+  const toTags = (v) => (Array.isArray(v) ? v : v ? [v] : []).map((x) => String(x).trim()).filter(Boolean);
+  const fmtPeriod = (x) => (x && typeof x === "object" && x.count ? `${x.count} ${x.period || ""}`.trim() : "");
+  function parseFreshness(src, tbl) { // table level overrides source level; `freshness: null` on the table switches it off
+    const has = (o) => o && Object.prototype.hasOwnProperty.call(o, "freshness");
+    const pick = (o) => (o && o.config && Object.prototype.hasOwnProperty.call(o.config, "freshness") ? o.config.freshness : has(o) ? o.freshness : undefined);
+    let f = pick(tbl); const sf = pick(src);
+    if (f === undefined) f = sf;
+    else if (f && typeof f === "object" && sf && typeof sf === "object") f = Object.assign({}, sf, f); // dbt merges: what the table leaves out is inherited from the source
+    const field = (tbl && (tbl.loaded_at_field || (tbl.config && tbl.config.loaded_at_field))) || (src && (src.loaded_at_field || (src.config && src.config.loaded_at_field))) || "";
+    if (!f || typeof f !== "object") return null;
+    const w = fmtPeriod(f.warn_after), e = fmtPeriod(f.error_after);
+    if (!w && !e) return null;
+    return { warnAfter: w, errorAfter: e, filter: f.filter || "", loadedAtField: field };
+  }
   const refName = (s) => { const m = String(s || "").match(/ref\(\s*['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?/); return m ? (m[2] || m[1]) : null; };
   const srcName = (s) => { const m = String(s || "").match(/source\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/); return m ? { source: m[1], table: m[2] } : null; };
 
@@ -38,7 +52,10 @@
     let manifestObj = options.manifest || null, catalogObj = options.catalog || null;
     try { if (manFile) manifestObj = JSON.parse(manFile.text); } catch (e) { warnings.push("target/manifest.json could not be read (" + e.message + "); the SQL files are used instead."); }
     try { if (catFile) catalogObj = JSON.parse(catFile.text); } catch (e) { warnings.push("target/catalog.json could not be read; column types come from YAML only."); }
-    files = files.filter((f) => !/(^|\/)(target\/)?(manifest|catalog)\.json$/.test(f.path));
+    const srcJsonFile = files.find((f) => /(^|\/)target\/sources\.json$/.test(f.path));
+    let freshObj = null;
+    try { if (srcJsonFile) freshObj = JSON.parse(srcJsonFile.text); } catch (e) { warnings.push("target/sources.json could not be read; source freshness results are not shown."); }
+    files = files.filter((f) => !/(^|\/)(target\/)?(manifest|catalog)\.json$/.test(f.path) && !/(^|\/)target\/sources\.json$/.test(f.path));
 
     if (manifestObj && !files.some((f) => /\.sql$/i.test(f.path))) { // only the manifest was given
       const tmp = man.create(manifestObj, catalogObj, "");
@@ -80,6 +97,16 @@
       return typeof val === "string" ? val : null;
     }
 
+    function tagsFor(relPath) { // +tags set in dbt_project.yml for the folders above the model (they add up)
+      const tree = projectCfg.models && (projectCfg.models[projectName] || projectCfg.models);
+      if (!tree || typeof tree !== "object") return [];
+      const base = under(relPath, modelPaths);
+      const segs = dirname(relPath).slice(base ? base.length : 0).split("/").filter(Boolean);
+      let node = tree; const out = toTags(tree["+tags"] || tree.tags);
+      for (const sg of segs) { node = node && node[sg]; if (!node || typeof node !== "object") break; out.push(...toTags(node["+tags"] || node.tags)); }
+      return out;
+    }
+
     /* ---- yaml schema files */
     const ymlModels = {}, ymlSeeds = {}, ymlSnaps = {};
     const sources = new Map();
@@ -91,7 +118,7 @@
         name: lc(c.name), description: c.description || "", dataType: c.data_type || c.dataType || "",
         tests: normalizeTests(c.tests || c.data_tests), meta: c.meta || {},
       }));
-      const entry = (m) => ({ name: m.name, description: m.description || "", columns: colsOf(m.columns), tests: normalizeTests(m.tests || m.data_tests), config: m.config || {}, file: f.path, meta: m.meta || {} });
+      const entry = (m) => ({ tags: toTags(m.tags).concat(toTags(m.config && m.config.tags)), name: m.name, description: m.description || "", columns: colsOf(m.columns), tests: normalizeTests(m.tests || m.data_tests), config: m.config || {}, file: f.path, meta: m.meta || {} });
       (Array.isArray(y.models) ? y.models : []).forEach((m) => { if (m && m.name) ymlModels[m.name] = entry(m); });
       (Array.isArray(y.seeds) ? y.seeds : []).forEach((m) => { if (m && m.name) ymlSeeds[m.name] = entry(m); });
       (Array.isArray(y.snapshots) ? y.snapshots : []).forEach((m) => { if (m && m.name) ymlSnaps[m.name] = entry(m); });
@@ -103,7 +130,8 @@
           sources.set(id, {
             id, source: s.name, table: t.name, identifier: t.identifier || t.name, description: t.description || "", sourceDescription: s.description || "",
             database: s.database || s.catalog || "", schema: s.schema || s.name, loader: s.loader || "", file: f.path, declared: true,
-            columns: colsOf(t.columns), tests: normalizeTests(t.tests || t.data_tests), usedBy: [], usedColumns: new Set(), freshness: !!(t.freshness || s.freshness),
+            columns: colsOf(t.columns), tests: normalizeTests(t.tests || t.data_tests), usedBy: [], usedColumns: new Set(), tags: toTags(s.tags).concat(toTags(s.config && s.config.tags), toTags(t.tags), toTags(t.config && t.config.tags)),
+            freshness: parseFreshness(s, t), loadedAtField: (parseFreshness(s, t) || {}).loadedAtField || t.loaded_at_field || s.loaded_at_field || "",
           });
         });
       });
@@ -112,7 +140,9 @@
 
     if (mf) mf.sources().forEach((ms) => { // sources known to dbt but not (or only partly) declared in the YAML files
       const cur = sources.get(ms.id);
-      if (!cur) sources.set(ms.id, Object.assign({ declared: true, usedBy: [], usedColumns: new Set(), freshness: false }, ms));
+      if (!cur) sources.set(ms.id, Object.assign({ declared: true, usedBy: [], usedColumns: new Set() }, ms));
+      else { if (!cur.freshness && ms.freshness) cur.freshness = Object.assign({ loadedAtField: ms.loadedAtField }, ms.freshness); cur.tags = [...new Set(cur.tags.concat(ms.tags))]; if (!cur.loadedAtField) cur.loadedAtField = ms.loadedAtField; }
+      if (!cur) { /* new entry above */ }
       else if (!cur.columns.length) cur.columns = ms.columns;
       else ms.columns.forEach((c) => { const x = cur.columns.find((y) => y.name === c.name); if (x && !x.dataType) x.dataType = c.dataType; });
     });
@@ -171,6 +201,7 @@
         n.relationName = (mr && mr.relationName) || "";
         n.dbSchema = String((mr && mr.schema) || pick("schema") || ""); n.dbName = String((mr && mr.database) || pick("database") || "");
       }
+      n.tagList = [...new Set([].concat(toTags(n.config.tags), n.yml ? toTags(n.yml.tags) : [], tagsFor(n.path)))].sort();
       const lay = n.folder.split("/")[0];
       n.layer = lay || (/^stg_/.test(n.name) ? "staging" : /^int_/.test(n.name) ? "intermediate" : /^(fct|dim|fact|mart)_/.test(n.name) ? "marts" : "models");
       if (n.kind === "seed") n.layer = "seeds"; if (n.kind === "snapshot") n.layer = "snapshots";
@@ -283,7 +314,7 @@
     nodes.forEach((n) => (n.parsed ? n.parsed.info.sources : []).forEach((s) => {
       const id = `source:${s.source}.${s.table}`;
       usedSourceIds.add(id);
-      if (!sources.has(id)) { sources.set(id, { id, source: s.source, table: s.table, identifier: s.table, description: "", sourceDescription: "", database: "", schema: s.source, loader: "", file: "", declared: false, columns: [], tests: [], usedBy: [], usedColumns: new Set(), freshness: false }); undeclared.push(`source('${s.source}', '${s.table}') (used by ${n.name})`); }
+      if (!sources.has(id)) { sources.set(id, { id, source: s.source, table: s.table, identifier: s.table, description: "", sourceDescription: "", database: "", schema: s.source, loader: "", file: "", declared: false, columns: [], tests: [], usedBy: [], usedColumns: new Set(), tags: [], freshness: null, loadedAtField: "" }); undeclared.push(`source('${s.source}', '${s.table}') (used by ${n.name})`); }
       const so = sources.get(id); if (!so.usedBy.includes(n.name)) so.usedBy.push(n.name);
     }));
     if (undeclared.length) warnings.push(`${undeclared.length} source table(s) are used but not declared in any YAML file (their columns are unknown unless a later model uses them): ${undeclared.slice(0, 5).join("; ")}${undeclared.length > 5 ? "; …" : ""}`);
@@ -291,6 +322,20 @@
     nodes.forEach((n) => n.columns.forEach((c) => c.deps.forEach((d) => { if (d.rel.startsWith("source:") && sources.has(d.rel)) sources.get(d.rel).usedColumns.add(d.col); })));
     sources.forEach((s) => { s.usedColumns = [...s.usedColumns].sort(); });
     mstat.sourcesTotal = sources.size; mstat.sourcesTyped = [...sources.values()].filter((s) => s.columns.some((c) => c.dataType)).length;
+
+    /* ---- source freshness: thresholds (YAML / manifest) and, when target/sources.json is loaded, the last results */
+    let freshResults = 0;
+    if (freshObj && Array.isArray(freshObj.results)) {
+      freshObj.results.forEach((r) => {
+        const m = /^source\.[^.]+\.(.+)\.([^.]+)$/.exec(r.unique_id || ""); if (!m) return;
+        const so = sources.get(`source:${m[1]}.${m[2]}`); if (!so) return;
+        const cr = r.criteria || {};
+        if (!so.freshness && (cr.warn_after || cr.error_after)) so.freshness = { warnAfter: fmtPeriod(cr.warn_after), errorAfter: fmtPeriod(cr.error_after), filter: cr.filter || "", loadedAtField: so.loadedAtField };
+        so.freshnessResult = { status: r.status || "", maxLoadedAt: r.max_loaded_at || "", snapshottedAt: r.snapshotted_at || "", ageSeconds: typeof r.max_loaded_at_time_ago_in_s === "number" ? Math.round(r.max_loaded_at_time_ago_in_s) : null, error: r.error || "" };
+        freshResults++;
+      });
+    }
+    mstat.freshnessResults = freshResults;
 
     /* ---- edges, downstream, depth */
     const edges = [];
@@ -341,7 +386,7 @@
     const models = [...nodes.values()].map((n) => ({
       name: n.name, kind: n.kind, path: n.path, layer: n.layer, folder: n.folder, materialization: n.materialization, description: n.description,
       tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
-      tags: n.configAll.tags || [], uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
+      tags: n.tagList, uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
       columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, isFinal: n.isFinal, depth: n.depth,
       sql: n.sql, warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
       transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
@@ -376,6 +421,9 @@
       modelsWithoutDescription: real.filter((m) => !m.description).map((m) => m.name),
       topDownstream: real.slice().sort((a, b) => b.transitiveDownstream - a.transitiveDownstream).slice(0, 8).filter((m) => m.transitiveDownstream > 0).map((m) => ({ name: m.name, n: m.transitiveDownstream })),
       topUpstream: real.slice().sort((a, b) => (b.upstream.length + b.upstreamSources.length) - (a.upstream.length + a.upstreamSources.length)).slice(0, 8).map((m) => ({ name: m.name, n: m.upstream.length + m.upstreamSources.length })),
+      sourcesWithFreshness: sourceList.filter((s) => s.freshness).length,
+      freshnessByStatus: count(sourceList.filter((s) => s.freshnessResult), (s) => s.freshnessResult.status || "unknown"),
+      tagsCount: count(real.reduce((a, m) => a.concat(m.tags.map((t) => ({ t }))), []), (x) => x.t),
       sqlWarnings: real.reduce((a, m) => a + m.warnings.length, 0),
     };
 

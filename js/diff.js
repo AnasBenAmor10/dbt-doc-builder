@@ -24,6 +24,8 @@
       const b = bm.get(a.name); if (!b) return;
       const changes = [], cols = { added: [], removed: [], lineage: [], expression: [], types: [] };
       if (b.tableName && a.tableName && b.tableName.toLowerCase() !== a.tableName.toLowerCase()) changes.push({ type: "table name (alias)", detail: `${b.tableName} → ${a.tableName}` });
+      const tg = setDiff(b.tags || [], a.tags || []);
+      if (tg.added.length || tg.removed.length) changes.push({ type: "tags", detail: `${tg.added.map((x) => "+" + x).concat(tg.removed.map((x) => "-" + x)).join(" ")}` });
       if (b.materialization !== a.materialization) changes.push({ type: "materialization", detail: `${b.materialization} → ${a.materialization}` });
       const bi = b.incremental, ai = a.incremental;
       if ((bi && bi.strategy) !== (ai && ai.strategy) && (bi || ai)) changes.push({ type: "incremental strategy", detail: `${(bi && (bi.strategy || "default")) || "-"} → ${(ai && (ai.strategy || "default")) || "-"}` });
@@ -58,7 +60,9 @@
     bs.forEach((s, id) => {
       if (!as.has(id)) { const users = s.usedBy.filter((u) => am.has(u)); out.sources.removed.push({ id: id.replace(/^source:/, ""), usedBy: users }); if (users.length) out.breaking.push({ kind: "source removed", model: id.replace(/^source:/, ""), column: "", usedBy: users }); return; }
       const d = setDiff(s.columns.map((c) => c.name), as.get(id).columns.map((c) => c.name));
-      if (d.added.length || d.removed.length) out.sources.changed.push({ id: id.replace(/^source:/, ""), added: d.added, removed: d.removed });
+      const fr = (x) => (x.freshness ? `warn ${x.freshness.warnAfter || "-"}, error ${x.freshness.errorAfter || "-"}` : "none");
+      const note = fr(s) !== fr(as.get(id)) ? `freshness ${fr(s)} → ${fr(as.get(id))}` : "";
+      if (d.added.length || d.removed.length || note) out.sources.changed.push({ id: id.replace(/^source:/, ""), added: d.added, removed: d.removed, note });
     });
 
     // everything that may be affected downstream of a change (in the new version)
@@ -102,7 +106,7 @@
     if (d.sources.added.length || d.sources.removed.length || d.sources.changed.length) {
       L.push("## Sources", "");
       d.sources.added.forEach((x) => L.push(`- added: ${x.id}`)); d.sources.removed.forEach((x) => L.push(`- removed: ${x.id}`));
-      d.sources.changed.forEach((x) => L.push(`- ${x.id}: +[${x.added.join(", ")}] -[${x.removed.join(", ")}]`)); L.push("");
+      d.sources.changed.forEach((x) => L.push(`- ${x.id}: +[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + x.note : ""}`)); L.push("");
     }
     if (d.impacted.length) L.push("## Downstream models to re-check", "", d.impacted.join(", "), "");
     return L.join("\n");
@@ -122,7 +126,7 @@
     });
     d.sources.added.forEach((x) => rows.push({ type: "source added", where: x.id, detail: "" }));
     d.sources.removed.forEach((x) => rows.push({ type: "source removed", where: x.id, detail: "" }));
-    d.sources.changed.forEach((x) => rows.push({ type: "source columns", where: x.id, detail: `+[${x.added.join(", ")}] -[${x.removed.join(", ")}]` }));
+    d.sources.changed.forEach((x) => rows.push({ type: "source columns", where: x.id, detail: `+[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + x.note : ""}` }));
     d.breaking.forEach((b) => rows.push({ type: "POSSIBLY BREAKING: " + b.kind, where: b.model + (b.column ? "." + b.column : ""), detail: "used by " + b.usedBy.join(", ") }));
     return rows;
   }

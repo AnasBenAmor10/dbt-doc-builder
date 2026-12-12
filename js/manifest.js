@@ -83,6 +83,8 @@
         return sourceList.map(({ uid, id, s }) => ({
           id, source: s.source_name, table: s.name, identifier: s.identifier || s.name, description: s.description || "", sourceDescription: s.source_description || "",
           database: s.database || "", schema: s.schema || s.source_name, loader: s.loader || "", file: s.original_file_path || "",
+          tags: [].concat(s.tags || []), loadedAtField: s.loaded_at_field || "",
+          freshness: (() => { const f = s.freshness; if (!f || (!f.warn_after && !f.error_after)) return null; const fm = (x) => (x && x.count ? `${x.count} ${x.period}` : ""); return { warnAfter: fm(f.warn_after), errorAfter: fm(f.error_after), filter: f.filter || "" }; })(),
           columns: (() => { const c = colsFromCatalog(cat.sources[uid]); const m = colsFromManifest(s.columns); return c.length ? c.map((x) => Object.assign({ description: "", tests: [], meta: {} }, m.find((y) => y.name === x.name) || {}, { name: x.name, dataType: x.dataType })) : m; })(),
           tests: [],
         }));
@@ -97,7 +99,7 @@
         const cols = colsFromManifest(n.columns);
         cols.forEach((c) => { c.tests = t.cols[c.name] || []; });
         Object.keys(t.cols).forEach((k) => { if (!cols.some((c) => c.name === k)) cols.push({ name: k, description: "", dataType: "", tests: t.cols[k], meta: {} }); });
-        return { name, description: n.description || "", columns: cols, tests: t.model, config: n.config || {}, file: n.patch_path ? String(n.patch_path).replace(/^[^:]*:\/\//, "") : "", meta: n.meta || {} };
+        return { tags: [].concat(n.tags || []), name, description: n.description || "", columns: cols, tests: t.model, config: n.config || {}, file: n.patch_path ? String(n.patch_path).replace(/^[^:]*:\/\//, "") : "", meta: n.meta || {} };
       },
       /* only the manifest is available (no project files): rebuild the files the analyzer needs */
       synthFiles() {
@@ -117,7 +119,7 @@
       relationFor(name, kind) {
         const m = mine.get((kind === "snapshot" ? "snapshot" : kind === "seed" ? "seed" : "model") + ":" + name); if (!m) return null;
         const n = m.n;
-        return { alias: n.alias || "", relationName: n.relation_name || "", schema: n.schema || "", database: n.database || "" };
+        return { tags: n.tags || [], alias: n.alias || "", relationName: n.relation_name || "", schema: n.schema || "", database: n.database || "" };
       },
       exposures() {
         const out = [];

@@ -29,18 +29,18 @@
 
   function modelRows(result) {
     return result.models.map((m) => ({
-      model: m.name, table_name: m.tableName || m.name, type: m.kind, layer: m.layer, materialization: m.materialization, incremental_strategy: m.incremental ? m.incremental.effective + (m.incremental.isDefault ? " (default)" : "") : "", unique_key: m.uniqueKey || "", path: m.path, columns: m.columns.length,
+      model: m.name, table_name: m.tableName || m.name, tags: (m.tags || []).join("; "), type: m.kind, layer: m.layer, materialization: m.materialization, incremental_strategy: m.incremental ? m.incremental.effective + (m.incremental.isDefault ? " (default)" : "") : "", unique_key: m.uniqueKey || "", path: m.path, columns: m.columns.length,
       upstream_models: m.upstream.join("; "), upstream_sources: m.upstreamSources.map((s) => s.slice(7)).join("; "), downstream_models: m.downstream.join("; "),
       upstream_count: m.upstream.length + m.upstreamSources.length, downstream_count: m.downstream.length, all_upstream_models: m.transitiveUpstream || 0, all_downstream_models: m.transitiveDownstream || 0,
       is_final: m.isFinal ? "yes" : "no", depth: m.depth, description: m.description,
     }));
   }
-  const MODEL_HEADERS = ["model", "table_name", "type", "layer", "materialization", "incremental_strategy", "unique_key", "path", "columns", "upstream_models", "upstream_sources", "downstream_models", "upstream_count", "downstream_count", "all_upstream_models", "all_downstream_models", "is_final", "depth", "description"];
+  const MODEL_HEADERS = ["model", "table_name", "tags", "type", "layer", "materialization", "incremental_strategy", "unique_key", "path", "columns", "upstream_models", "upstream_sources", "downstream_models", "upstream_count", "downstream_count", "all_upstream_models", "all_downstream_models", "is_final", "depth", "description"];
 
   function sourceRows(result) {
-    return result.sources.map((s) => ({ source: s.source, table: s.table, database: s.database, schema: s.schema, declared: s.declared ? "yes" : "no", used_by: s.usedBy.join("; "), columns_used: s.usedColumns.join("; "), description: s.description }));
+    return result.sources.map((s) => ({ source: s.source, table: s.table, database: s.database, schema: s.schema, declared: s.declared ? "yes" : "no", used_by: s.usedBy.join("; "), columns_used: s.usedColumns.join("; "), tags: (s.tags || []).join("; "), freshness_warn_after: s.freshness ? s.freshness.warnAfter : "", freshness_error_after: s.freshness ? s.freshness.errorAfter : "", loaded_at_field: s.loadedAtField || "", last_freshness_status: s.freshnessResult ? s.freshnessResult.status : "", last_loaded_at: s.freshnessResult ? s.freshnessResult.maxLoadedAt : "", description: s.description }));
   }
-  const SOURCE_HEADERS = ["source", "table", "database", "schema", "declared", "used_by", "columns_used", "description"];
+  const SOURCE_HEADERS = ["source", "table", "database", "schema", "declared", "used_by", "columns_used", "tags", "freshness_warn_after", "freshness_error_after", "loaded_at_field", "last_freshness_status", "last_loaded_at", "description"];
 
   function relationshipRows(result) {
     return result.relationships.map((r) => ({ model: r.model, kind: r.kind, join_type: r.joinType, joined_table: r.joinedTable, left: r.left.join(", "), right: r.right.join(", "), condition: r.condition }));
@@ -67,7 +67,7 @@
     result.sources.forEach((x) => L.push(`| ${md(x.source + "." + x.table)}${x.declared ? "" : " (not declared)"} | ${md(x.usedBy.join(", ") || "unused")} | ${md(x.usedColumns.join(", "))} |`));
     L.push("", "## Models", "");
     result.models.forEach((m) => {
-      L.push(`### ${m.name}`, "", `- Type: ${m.kind} | Table: ${m.relationName || m.tableName || m.name}${m.aliased ? " (alias)" : ""} | Layer: ${m.layer} | Materialization: ${m.materialization}${m.incremental ? " (" + (m.incremental.effective || "default strategy") + (m.incremental.isDefault ? ", default" : "") + (m.uniqueKey ? ", unique_key: " + m.uniqueKey : "") + ")" : ""} | File: \`${m.path}\``);
+      L.push(`### ${m.name}`, "", `- Type: ${m.kind} | Table: ${m.relationName || m.tableName || m.name}${m.aliased ? " (alias)" : ""} | Layer: ${m.layer} | Tags: ${(m.tags || []).join(", ") || "-"} | Materialization: ${m.materialization}${m.incremental ? " (" + (m.incremental.effective || "default strategy") + (m.incremental.isDefault ? ", default" : "") + (m.uniqueKey ? ", unique_key: " + m.uniqueKey : "") + ")" : ""} | File: \`${m.path}\``);
       if (m.description) L.push(`- Description: ${md(m.description)}`);
       L.push(`- Built from: ${[...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))].join(", ") || "nothing (seed)"}`, `- Used by: ${m.downstream.join(", ") || "none (final model)"}`, "");
       if (m.kind === "seed") { L.push("Columns: " + m.columns.map((c) => c.name).join(", "), ""); return; }
