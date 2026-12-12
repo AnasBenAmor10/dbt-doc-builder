@@ -28,6 +28,18 @@ ok(i.models.map((m) => m.name).sort().join() === "fct,other,rpt,stg_b", "whole t
 i = P.impact(A, "model:stg_a", "id");
 ok(i.models.some((m) => m.name === "fct"), "model column impact");
 
+const AE = P.analyze(f(Object.assign({}, base, { "models/exp.yml": "version: 2\nexposures:\n  - name: revenue_dashboard\n    type: dashboard\n    owner: {name: Bob}\n    depends_on:\n      - ref('rpt')\n" })));
+i = P.impact(AE, "source:s.a", "amount");
+const rptI = i.models.find((m) => m.name === "rpt");
+ok(rptI.path.join(">") === "stg_a>fct>rpt", "path from the change to the final model: " + rptI.path);
+ok(rptI.exposures.join() === "revenue_dashboard" && i.exposures.length === 1, "exposure downstream of a final model");
+
+const up = P.upstream(A, "model:rpt", "total");
+ok(up.items.map((x) => x.name).join() === "fct,stg_a,s.a", "upstream of a final model column: " + up.items.map((x) => x.name));
+ok(up.items.find((x) => x.name === "fct").columns.join() === "double_amount" && up.items.find((x) => x.name === "s.a").columns.join() === "amount", "upstream columns involved: " + JSON.stringify(up.items.map((x) => [x.name, x.columns])));
+ok(up.items.find((x) => x.name === "s.a").path.join(">") === "s.a>stg_a>fct>rpt", "path to the model: " + up.items.find((x) => x.name === "s.a").path);
+ok(P.impact(AE, "model:rpt").exposures.length === 1 && P.impact(AE, "model:rpt").models.length === 0, "a final model with an exposure: no model downstream, exposure shown");
+
 // ---- compare
 const same = Df.compare(A, P.analyze(f(base)));
 ok(same.summary.same && same.summary.breaking === 0, "identical versions -> no change");

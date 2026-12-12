@@ -70,3 +70,7 @@ details.panel[open] summary{margin-bottom:8px}
 .slot .btn{margin:4px}
 .slot-name{margin-top:14px;word-break:break-all}
 .slot.ready{border-color:var(--green)}
+svg.dag .node.n-typechg rect{stroke:#e6b800;stroke-width:2.6}
+svg.dag .node.n-typeunk{opacity:.6}svg.dag .node.n-typeunk rect{stroke-dasharray:5 4}
+.view h2{font-size:18px;margin:24px 0 8px;color:var(--green)}
+.levelbar{margin:8px 0;display:flex;flex-wrap:wrap;gap:6px;align-items:center}.chip.lvl{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--ink);font:inherit}.chip.lvl.on{background:var(--green);color:#10200f;border-color:var(--green)}tr.lvlrow td{background:var(--panel2);color:var(--green);font-weight:600;padding:6px 10px}

@@ -71,6 +71,10 @@
       if (/^config\s*\(/.test(t)) {
         const g = (k) => { const r = t.match(new RegExp(k + "\\s*=\\s*['\"]([^'\"]+)['\"]")); return r ? r[1] : null; };
         ["materialized", "alias", "schema", "database", "unique_key", "incremental_strategy"].forEach((k) => { const v = g(k); if (v) info.config[k] = v; });
+        const uk = t.match(/unique_key\s*=\s*(\[[^\]]*\]|['"][^'"]+['"])/);
+        if (uk) info.config.unique_key = strings(uk[1]).join(", ");
+        const osc = t.match(/on_schema_change\s*=\s*['"]([^'"]+)['"]/);
+        if (osc) info.config.on_schema_change = osc[1];
         const tags = t.match(/tags\s*=\s*(\[[^\]]*\]|['"][^'"]+['"])/);
         if (tags) info.config.tags = strings(tags[1]);
         return " ";

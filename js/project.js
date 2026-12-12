@@ -27,6 +27,7 @@
   const refName = (s) => { const m = String(s || "").match(/ref\(\s*['"]([^'"]+)['"](?:\s*,\s*['"]([^'"]+)['"])?/); return m ? (m[2] || m[1]) : null; };
   const srcName = (s) => { const m = String(s || "").match(/source\(\s*['"]([^'"]+)['"]\s*,\s*['"]([^'"]+)['"]/); return m ? { source: m[1], table: m[2] } : null; };
 
+  const ADAPTER_DEFAULT = { snowflake: "merge", bigquery: "merge", databricks: "merge", redshift: "append", postgres: "append", duckdb: "append", spark: "append" };
   function analyze(inputFiles, options) {
     engines();
     options = options || {};
@@ -62,7 +63,7 @@
     const projectName = projectCfg.name || (rootDir ? basename(rootDir) : "dbt_project");
     let mf = manifestObj ? man.create(manifestObj, catalogObj, projectCfg.name || "") : null;
     if (mf && mf.mismatch) { warnings.push(`target/manifest.json belongs to another project ("${mf.mismatch}"); it was ignored.`); mf = null; }
-    const mstat = { manifest: !!mf, catalog: !!(mf && mf.hasCatalog), compiledModels: 0, rawModels: 0, version: mf ? mf.version : "" };
+    const mstat = { catalogNodes: mf ? mf.catalogCounts().nodes : 0, catalogSources: mf ? mf.catalogCounts().sources : 0, sourcesTyped: 0, sourcesTotal: 0, adapter: mf ? mf.adapter : "", manifest: !!mf, catalog: !!(mf && mf.hasCatalog), compiledModels: 0, rawModels: 0, version: mf ? mf.version : "" };
     const modelPaths = [].concat(projectCfg["model-paths"] || projectCfg["source-paths"] || ["models"]).map((p) => p.replace(/\/$/, ""));
     const seedPaths = [].concat(projectCfg["seed-paths"] || ["seeds"]).map((p) => p.replace(/\/$/, ""));
     const snapPaths = [].concat(projectCfg["snapshot-paths"] || ["snapshots"]).map((p) => p.replace(/\/$/, ""));
@@ -116,6 +117,8 @@
       else ms.columns.forEach((c) => { const x = cur.columns.find((y) => y.name === c.name); if (x && !x.dataType) x.dataType = c.dataType; });
     });
 
+    if (mf) mf.exposures().forEach((e) => { if (!exposures.some((x) => x.name === e.name)) exposures.push(e); });
+
     /* ---- nodes */
     const srcByLower = new Map(); sources.forEach((x) => srcByLower.set(lc(x.source) + "." + lc(x.table), x));
     const canonSrc = (a, b) => { const x = srcByLower.get(lc(a) + "." + lc(b)); return x ? [x.source, x.table] : [a, b]; }; // source('RAW','T') == source('raw','t') for matching purposes
@@ -154,6 +157,20 @@
       n.tests = n.yml ? n.yml.tests : [];
       n.configAll = Object.assign({}, n.yml ? n.yml.config : {}, n.config);
       n.materialization = n.kind === "seed" ? "seed" : n.kind === "snapshot" ? "snapshot" : (n.config.materialized || (mf && (mf.ymlFor(n.name, n.kind) || { config: {} }).config.materialized) || (n.yml && n.yml.config && n.yml.config.materialized) || configFor(n.path, "materialized") || "view");
+      if (n.materialization === "incremental") {
+        const mfc = mf ? (mf.ymlFor(n.name, n.kind) || { config: {} }).config : {};
+        const pick = (k) => n.config[k] || mfc[k] || (n.yml && n.yml.config && n.yml.config[k]) || configFor(n.path, k) || "";
+        const uk = pick("unique_key");
+        n.incremental = { strategy: lc(pick("incremental_strategy")), uniqueKey: Array.isArray(uk) ? uk.join(", ") : String(uk || ""), onSchemaChange: String(pick("on_schema_change") || "") };
+      }
+      { // alias: the table in the warehouse may not be named like the model
+        const mr = mf ? mf.relationFor(n.name, n.kind) : null;
+        const pick = (k) => n.config[k] || (n.yml && n.yml.config && n.yml.config[k]) || configFor(n.path, k) || "";
+        n.tableName = String(n.config.alias || (n.yml && n.yml.config && n.yml.config.alias) || (mr && mr.alias) || configFor(n.path, "alias") || n.name);
+        n.aliased = lc(n.tableName) !== lc(n.name);
+        n.relationName = (mr && mr.relationName) || "";
+        n.dbSchema = String((mr && mr.schema) || pick("schema") || ""); n.dbName = String((mr && mr.database) || pick("database") || "");
+      }
       const lay = n.folder.split("/")[0];
       n.layer = lay || (/^stg_/.test(n.name) ? "staging" : /^int_/.test(n.name) ? "intermediate" : /^(fct|dim|fact|mart)_/.test(n.name) ? "marts" : "models");
       if (n.kind === "seed") n.layer = "seeds"; if (n.kind === "snapshot") n.layer = "snapshots";
@@ -233,9 +250,10 @@
         const y = ycols.get(c.name);
         c.description = y ? y.description : "";
         c.tests = y ? y.tests : [];
-        if (y && y.dataType && !c.dataType) c.dataType = y.dataType;
+        if (c.dataType) c.typeOrigin = "sql cast";
+        if (y && y.dataType && !c.dataType) { c.dataType = y.dataType; c.typeOrigin = "declared (YAML / manifest)"; }
         c.documented = !!(y && y.description);
-        if (!c.dataType && mf) { const cc = catTypes(n).get(c.name); if (cc) c.dataType = cc; }
+        if (!c.dataType && mf) { const cc = catTypes(n).get(c.name); if (cc) { c.dataType = cc; c.typeOrigin = "catalog"; } }
         ycols.delete(c.name);
       });
       ycols.forEach((y) => {
@@ -245,6 +263,19 @@
         if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error)) n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`);
       });
       if (n.parsed && n.parsed.error) n.warnings.push(`The SQL could not be read, so the ${n.columns.length} column(s) of this model come from its YAML and have no lineage`);
+    });
+
+    /* type of a column that is a plain copy (select col / col as alias) of one parent column: same type as the parent.
+       Anything computed (expression, aggregation...) without a cast or a declared type stays empty. */
+    order.forEach((n) => {
+      n.columns.forEach((c) => {
+        if (c.dataType || !(c.kind === "direct" || c.kind === "rename") || c.deps.length !== 1 || c.deps[0].ambiguous) return;
+        const d = c.deps[0];
+        let t = "";
+        if (d.rel.startsWith("model:")) { const pn = nodes.get(d.rel.slice(6)); const pc = pn && pn.columns.find((x) => x.name === d.col); t = pc ? pc.dataType : ""; }
+        else if (d.rel.startsWith("source:")) { const so = sources.get(d.rel); const sc = so && so.columns.find((x) => x.name === d.col); t = sc ? sc.dataType : ""; }
+        if (t) { c.dataType = t; c.typeOrigin = "inherited"; }
+      });
     });
 
     /* ---- sources used */
@@ -259,6 +290,7 @@
     inferred.forEach((set, rel) => { if (rel.startsWith("source:") && sources.has(rel)) set.forEach((c) => sources.get(rel).usedColumns.add(c)); });
     nodes.forEach((n) => n.columns.forEach((c) => c.deps.forEach((d) => { if (d.rel.startsWith("source:") && sources.has(d.rel)) sources.get(d.rel).usedColumns.add(d.col); })));
     sources.forEach((s) => { s.usedColumns = [...s.usedColumns].sort(); });
+    mstat.sourcesTotal = sources.size; mstat.sourcesTyped = [...sources.values()].filter((s) => s.columns.some((c) => c.dataType)).length;
 
     /* ---- edges, downstream, depth */
     const edges = [];
@@ -284,6 +316,7 @@
     };
     nodes.forEach((n) => { n.depth = depthOf(n.name, new Set()); });
 
+    const upInfo = (name) => { const seen = new Set(), srcs = new Set(); const st = [name]; while (st.length) { const x = st.pop(); const n = nodes.get(x); if (!n) continue; n.upstreamSources.forEach((s) => srcs.add(s)); n.upstream.forEach((u) => { if (nodes.has(u) && !seen.has(u)) { seen.add(u); st.push(u); } }); } return { models: seen.size, sources: srcs.size }; };
     const transitiveDown = (name) => { const seen = new Set(); const st = [name]; while (st.length) { const x = st.pop(); (downstream.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); st.push(y); } }); } return seen.size; };
 
     /* ---- relationships (joins + yml relationship tests) */
@@ -307,10 +340,11 @@
     /* ---- model objects for output */
     const models = [...nodes.values()].map((n) => ({
       name: n.name, kind: n.kind, path: n.path, layer: n.layer, folder: n.folder, materialization: n.materialization, description: n.description,
-      tags: n.configAll.tags || [], uniqueKey: n.configAll.unique_key || "",
+      tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
+      tags: n.configAll.tags || [], uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
       columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, isFinal: n.isFinal, depth: n.depth,
       sql: n.sql, warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
-      transitiveDownstream: transitiveDown(n.name),
+      transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
     })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
     const modelMap = new Map(models.map((m) => [m.name, m]));
     const sourceList = [...sources.values()].sort((a, b) => a.id.localeCompare(b.id));
@@ -337,6 +371,7 @@
       relationships: relationships.length,
       byLayer: count(real, (m) => m.layer),
       byMaterialization: count(real, (m) => m.materialization),
+      byIncrementalStrategy: count(real.filter((m) => m.incremental), (m) => m.incremental.strategy || (m.incremental.effective ? m.incremental.effective + " (default)" : "not set (adapter default)")),
       modelsWithoutTests: real.filter((m) => allTests(m) === 0).map((m) => m.name),
       modelsWithoutDescription: real.filter((m) => !m.description).map((m) => m.name),
       topDownstream: real.slice().sort((a, b) => b.transitiveDownstream - a.transitiveDownstream).slice(0, 8).filter((m) => m.transitiveDownstream > 0).map((m) => ({ name: m.name, n: m.transitiveDownstream })),
@@ -361,7 +396,7 @@
       const base = { id, rel, col, depth, deps: [] };
       if (rel.startsWith("model:")) {
         const m = result.modelMap.get(rel.slice(6));
-        base.label = rel.slice(6); base.type = m ? (m.kind === "seed" ? "seed" : "model") : "ext";
+        base.label = rel.slice(6); base.tableName = (m && m.tableName) || base.label; base.type = m ? (m.kind === "seed" ? "seed" : "model") : "ext";
         const c = m && m.columns.find((x) => x.name === col);
         if (c) { base.kind = c.kind; base.expr = c.expr; base.dataType = c.dataType; base.description = c.description; }
         nodes.set(id, base);
@@ -375,6 +410,10 @@
         return id;
       }
       base.label = rel.startsWith("source:") ? rel.slice(7) : rel.replace(/^ext:/, "");
+      const so = rel.startsWith("source:") && result.sourceMap ? result.sourceMap.get(rel) : null;
+      base.tableName = so ? `${so.source}.${so.identifier || so.table}` : base.label;
+      const sc = so && so.columns.find((x) => x.name === col);
+      if (sc && sc.dataType) base.dataType = sc.dataType;
       base.type = rel.startsWith("source:") ? "source" : "ext";
       nodes.set(id, base); leaves.push(base);
       return id;
@@ -412,12 +451,14 @@
           dfs(t.root, new Set([t.root]));
           return path;
         };
-        if (!t.leaves.length) { rows.push({ model: m.name, column: c.name, sourceTable: "", sourceColumn: "", path: "", transformations: c.kind, expression: c.expr }); return; }
+        if (!t.leaves.length) { rows.push({ model: m.name, column: c.name, sourceTable: "", sourceColumn: "", path: "", tablePath: "", types: "", transformations: c.kind, expression: c.expr }); return; }
         t.leaves.forEach((leaf) => {
           const p = pathTo(leaf);
           rows.push({
-            model: m.name, column: c.name, sourceTable: leaf.label, sourceColumn: leaf.col,
+            model: m.name, column: c.name, sourceTable: leaf.label, sourceTableName: leaf.tableName || leaf.label, sourceColumn: leaf.col,
             path: p.slice().reverse().map((n) => `${n.label}.${n.col}`).join(" -> "),
+            types: p.slice().reverse().map((n) => n.dataType || "?").join(" -> "),
+            tablePath: p.slice().reverse().map((n) => `${n.tableName || n.label}.${n.col}`).join(" -> "),
             transformations: [...new Set(p.filter((n) => n.kind && n.type === "model").map((n) => n.kind))].join(", "),
             expression: c.expr,
           });
@@ -446,10 +487,10 @@
   function impact(result, rel, col) {
     const { fwd, down } = forwardGraph(result);
     // model level: every model reachable through ref/source edges
-    const hops = new Map(); let frontier = [rel], level = 0; const seen = new Set([rel]);
+    const hops = new Map(), pred = new Map(); let frontier = [rel], level = 0; const seen = new Set([rel]);
     while (frontier.length) {
       level++; const next = [];
-      frontier.forEach((x) => (down.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); hops.set(y.slice(6), level); next.push(y); } }));
+      frontier.forEach((x) => (down.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); hops.set(y.slice(6), level); pred.set(y, x); next.push(y); } }));
       frontier = next;
     }
     // column level: every column whose value is built from the target
@@ -471,7 +512,8 @@
     }
     const byModel = new Map();
     cols.forEach((c) => { if (!byModel.has(c.model)) byModel.set(c.model, []); byModel.get(c.model).push(c); });
-    const mk = (name, viaColumns) => { const m = result.modelMap.get(name); return { name, hops: hops.get(name) || 0, isFinal: !!(m && m.isFinal), layer: m ? m.layer : "", kind: m ? m.kind : "", viaColumns, columns: (byModel.get(name) || []).sort((a, b) => a.hops - b.hops || a.col.localeCompare(b.col)) }; };
+    const pathTo = (name) => { const out = []; let x = "model:" + name; while (x && x !== rel) { out.unshift(x.replace(/^(model|source):/, "")); x = pred.get(x); } return out; };
+    const mk = (name, viaColumns) => { const m = result.modelMap.get(name); return { name, path: pathTo(name), exposures: (result.exposures || []).filter((e) => e.dependsOn.includes(name)).map((e) => e.name), hops: hops.get(name) || 0, isFinal: !!(m && m.isFinal), layer: m ? m.layer : "", kind: m ? m.kind : "", viaColumns, columns: (byModel.get(name) || []).sort((a, b) => a.hops - b.hops || a.col.localeCompare(b.col)) }; };
     let models, also = [];
     if (col) {
       models = [...byModel.keys()].map((n) => mk(n, true));
@@ -480,8 +522,28 @@
     const order = (a, b) => a.hops - b.hops || a.name.localeCompare(b.name);
     models.sort(order); also.sort(order);
     const names = new Set(models.map((m) => m.name));
+    if (rel.startsWith("model:")) names.add(rel.slice(6)); // exposures that read the selected model itself
     const exposures = (result.exposures || []).filter((e) => e.dependsOn.some((d) => names.has(d) || ("source:" + d) === rel));
     return { target: rel, column: col || "", models, also, finals: models.filter((m) => m.isFinal).map((m) => m.name), columnCount: cols.size, exposures };
+  }
+
+  /* ---- upstream: everything a model (or one of its columns) is built from */
+  function upstream(result, rel, col) {
+    const up = new Map();
+    result.edges.forEach((e) => { if (!up.has(e.to)) up.set(e.to, []); up.get(e.to).push(e.from); });
+    const hops = new Map(), succ = new Map(); let fr = [rel], lv = 0; const seen = new Set([rel]);
+    while (fr.length) { lv++; const next = []; fr.forEach((x) => (up.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); hops.set(y, lv); succ.set(y, x); next.push(y); } })); fr = next; }
+    const cols = new Map(); // rel -> Set(col)
+    const m = rel.startsWith("model:") ? result.modelMap.get(rel.slice(6)) : null;
+    const targets = !m ? [] : col ? [col] : m.columns.map((c) => c.name);
+    targets.forEach((c) => result.trace(m.name, c).nodes.forEach((n) => { if (n.rel !== rel) { if (!cols.has(n.rel)) cols.set(n.rel, new Set()); cols.get(n.rel).add(n.col); } }));
+    const label = (x) => x.replace(/^(model|source):/, "");
+    const pathFrom = (x) => { const out = []; let y = x; while (y) { out.push(label(y)); y = succ.get(y); } return out; };
+    const items = [...hops.keys()].map((id) => {
+      const mm = id.startsWith("model:") ? result.modelMap.get(id.slice(6)) : null;
+      return { id, name: label(id), type: id.startsWith("source:") ? "source" : mm && mm.kind === "seed" ? "seed" : "model", layer: mm ? mm.layer : "", hops: hops.get(id), path: pathFrom(id), columns: [...(cols.get(id) || [])].sort() };
+    }).filter((x) => !col || x.columns.length).sort((a, b) => a.hops - b.hops || a.name.localeCompare(b.name));
+    return { target: rel, column: col || "", items, columnCount: [...cols.values()].reduce((a, s) => a + s.size, 0) };
   }
 
   /* ---- sharing: plain-data snapshot of an analysis, and the way back (used by the interactive HTML viewer) */
@@ -503,7 +565,7 @@
     return result;
   }
 
-  const api = { analyze, traceColumn, lineageRows, impact, serialize, rehydrate };
+  const api = { analyze, traceColumn, lineageRows, impact, upstream, serialize, rehydrate };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.DbtDoc = root.DbtDoc || {};
   root.DbtDoc.project = api;

@@ -81,5 +81,39 @@ ok(eq(deps("m_hook", "id"), ["s.a.id"]) && !m("m_hook").error && m("m_hook").mat
 ok(eq(deps("m_lead", "id"), ["s.a.id"]) && !m("m_lead").error, "macro call before the SELECT: " + m("m_lead").warnings);
 ok(eq(deps("m_case", "id"), ["s.a.id"]) && !r.warnings.some((w) => /not declared/.test(w)), "source name matched case-insensitively: " + r.warnings);
 ok(!m("m_lone").warnings.some((w) => /could not be matched/.test(w)), "unknown qualifier with a single input is attributed to it: " + m("m_lone").warnings);
+const inc = P.analyze(files({
+  "dbt_project.yml": "name: t\nmodels:\n  t:\n    +materialized: incremental\n    marts:\n      +incremental_strategy: delete+insert\n",
+  "models/m1.sql": "{{ config(materialized='incremental', incremental_strategy='merge', unique_key=['id','dt'], on_schema_change='sync_all_columns') }}\nselect 1 as id, 2 as dt",
+  "models/m2.sql": "{{ config(materialized='incremental') }}\nselect 1 as id",
+  "models/marts/m3.sql": "select 1 as id",
+  "models/m4.sql": "{{ config(materialized='table') }}\nselect 1 as id",
+}));
+const im = (n) => inc.modelMap.get(n).incremental;
+ok(im("m1").strategy === "merge" && im("m1").uniqueKey === "id, dt" && im("m1").onSchemaChange === "sync_all_columns", "incremental strategy, unique key list and on_schema_change from config(): " + JSON.stringify(im("m1")));
+ok(im("m2").isDefault && im("m2").strategy === "", "no strategy set -> flagged as default");
+ok(im("m3") && im("m3").strategy === "delete+insert", "strategy inherited from dbt_project.yml folder config: " + JSON.stringify(im("m3")));
+ok(inc.modelMap.get("m4").incremental === null && inc.stats.byIncrementalStrategy["merge"] === 1, "only incremental models carry it; stats by strategy: " + JSON.stringify(inc.stats.byIncrementalStrategy));
+const ty = P.analyze(files({
+  "dbt_project.yml": "name: t\n",
+  "models/s.yml": "version: 2\nsources:\n  - name: s\n    tables:\n      - name: a\n        columns:\n          - {name: id, data_type: number}\n          - {name: amount, data_type: float}\n          - {name: label}\n",
+  "models/stg.sql": "select id, id as key_id, amount * 2 as dbl, sum(amount) as tot, label, id::varchar as id_txt from {{ source('s','a') }} group by all",
+  "models/fct.sql": "select id, key_id, dbl, label, id_txt from {{ ref('stg') }}",
+}));
+const tp = (m, c) => ty.modelMap.get(m).columns.find((x) => x.name === c).dataType;
+ok(tp("stg", "id") === "number" && tp("stg", "key_id") === "number", "direct select / rename from a source inherits its declared type");
+ok(tp("fct", "id") === "number" && tp("fct", "key_id") === "number", "type travels through several models");
+ok(tp("stg", "dbl") === "" && tp("stg", "tot") === "" && tp("fct", "dbl") === "", "computed columns without cast stay empty");
+ok(tp("stg", "label") === "" && tp("fct", "label") === "", "no declared type upstream -> stays empty");
+ok(/varchar/i.test(tp("stg", "id_txt")) && /varchar/i.test(tp("fct", "id_txt")), "cast type is kept and inherited: " + tp("fct", "id_txt"));
+const al = P.analyze(files({
+  "dbt_project.yml": "name: t\n",
+  "models/s.yml": "version: 2\nsources:\n  - name: s\n    tables:\n      - name: orders\n        identifier: ORDERS_RAW_V2\n        columns: [{name: id}]\n",
+  "models/stg_orders.sql": "{{ config(alias='orders_clean') }}\nselect id from {{ source('s','orders') }}",
+  "models/fct.sql": "select id from {{ ref('stg_orders') }}",
+}));
+const am = (n) => al.modelMap.get(n);
+ok(am("stg_orders").tableName === "orders_clean" && am("stg_orders").aliased && am("fct").tableName === "fct" && !am("fct").aliased, "alias from config(): table name differs from model name");
+const lr = P.lineageRows(al, true)[0];
+ok(lr.path === "s.orders.id -> stg_orders.id -> fct.id" && lr.tablePath === "s.ORDERS_RAW_V2.id -> orders_clean.id -> fct.id", "lineage path by model and by table name: " + lr.tablePath);
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

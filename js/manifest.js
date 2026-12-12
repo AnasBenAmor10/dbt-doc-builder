@@ -57,7 +57,7 @@
     });
 
     const api = {
-      projectName, version: (manifest.metadata && manifest.metadata.dbt_version) || "", hasCatalog: !!catalog && (Object.keys(cat.nodes).length + Object.keys(cat.sources).length) > 0,
+      projectName, adapter: (manifest.metadata && manifest.metadata.adapter_type) || "", version: (manifest.metadata && manifest.metadata.dbt_version) || "", hasCatalog: !!catalog && (Object.keys(cat.nodes).length + Object.keys(cat.sources).length) > 0,
       nodeFor(name, kind) {
         const m = mine.get((kind === "snapshot" ? "snapshot" : "model") + ":" + name);
         if (!m) return null;
@@ -114,6 +114,22 @@
         files.push({ path: "dbt_project.yml", text: `name: ${projectName || "dbt_project"}\nmodel-paths: ${list(dirs.m, "models")}\nsnapshot-paths: ${list(dirs.s, "snapshots")}\nseed-paths: ${list(dirs.d, "seeds")}\n` });
         return files;
       },
+      relationFor(name, kind) {
+        const m = mine.get((kind === "snapshot" ? "snapshot" : kind === "seed" ? "seed" : "model") + ":" + name); if (!m) return null;
+        const n = m.n;
+        return { alias: n.alias || "", relationName: n.relation_name || "", schema: n.schema || "", database: n.database || "" };
+      },
+      exposures() {
+        const out = [];
+        Object.keys(manifest.exposures || {}).forEach((uid) => {
+          const e = manifest.exposures[uid];
+          if (projectName && e.package_name && e.package_name !== projectName) return;
+          const deps = ((e.depends_on && e.depends_on.nodes) || []).map((u) => { const d = byUid.get(u); return d ? (d.kind === "source" ? d.id.replace(/^source:/, "") : d.name) : ""; }).filter(Boolean);
+          out.push({ name: e.name, type: e.type || "", owner: (e.owner && (e.owner.name || e.owner.email)) || "", description: e.description || "", dependsOn: deps });
+        });
+        return out;
+      },
+      catalogCounts() { return { nodes: Object.keys(cat.nodes).length, sources: Object.keys(cat.sources).length }; },
       counts() { return { models: [...mine.keys()].filter((k) => k.startsWith("model:")).length }; },
     };
     return api;

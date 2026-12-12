@@ -25,16 +25,17 @@
   }
 
   const COLUMN_HEADERS = ["model", "layer", "column", "data_type", "description", "origin", "transformation", "expression", "direct_parents", "source_columns", "tests"];
-  const LINEAGE_HEADERS = ["model", "column", "sourceTable", "sourceColumn", "path", "transformations", "expression"];
+  const LINEAGE_HEADERS = ["model", "column", "sourceTable", "sourceColumn", "path", "tablePath", "types", "transformations", "expression"];
 
   function modelRows(result) {
     return result.models.map((m) => ({
-      model: m.name, type: m.kind, layer: m.layer, materialization: m.materialization, path: m.path, columns: m.columns.length,
+      model: m.name, table_name: m.tableName || m.name, type: m.kind, layer: m.layer, materialization: m.materialization, incremental_strategy: m.incremental ? m.incremental.effective + (m.incremental.isDefault ? " (default)" : "") : "", unique_key: m.uniqueKey || "", path: m.path, columns: m.columns.length,
       upstream_models: m.upstream.join("; "), upstream_sources: m.upstreamSources.map((s) => s.slice(7)).join("; "), downstream_models: m.downstream.join("; "),
+      upstream_count: m.upstream.length + m.upstreamSources.length, downstream_count: m.downstream.length, all_upstream_models: m.transitiveUpstream || 0, all_downstream_models: m.transitiveDownstream || 0,
       is_final: m.isFinal ? "yes" : "no", depth: m.depth, description: m.description,
     }));
   }
-  const MODEL_HEADERS = ["model", "type", "layer", "materialization", "path", "columns", "upstream_models", "upstream_sources", "downstream_models", "is_final", "depth", "description"];
+  const MODEL_HEADERS = ["model", "table_name", "type", "layer", "materialization", "incremental_strategy", "unique_key", "path", "columns", "upstream_models", "upstream_sources", "downstream_models", "upstream_count", "downstream_count", "all_upstream_models", "all_downstream_models", "is_final", "depth", "description"];
 
   function sourceRows(result) {
     return result.sources.map((s) => ({ source: s.source, table: s.table, database: s.database, schema: s.schema, declared: s.declared ? "yes" : "no", used_by: s.usedBy.join("; "), columns_used: s.usedColumns.join("; "), description: s.description }));
@@ -66,7 +67,7 @@
     result.sources.forEach((x) => L.push(`| ${md(x.source + "." + x.table)}${x.declared ? "" : " (not declared)"} | ${md(x.usedBy.join(", ") || "unused")} | ${md(x.usedColumns.join(", "))} |`));
     L.push("", "## Models", "");
     result.models.forEach((m) => {
-      L.push(`### ${m.name}`, "", `- Type: ${m.kind} | Layer: ${m.layer} | Materialization: ${m.materialization} | File: \`${m.path}\``);
+      L.push(`### ${m.name}`, "", `- Type: ${m.kind} | Table: ${m.relationName || m.tableName || m.name}${m.aliased ? " (alias)" : ""} | Layer: ${m.layer} | Materialization: ${m.materialization}${m.incremental ? " (" + (m.incremental.effective || "default strategy") + (m.incremental.isDefault ? ", default" : "") + (m.uniqueKey ? ", unique_key: " + m.uniqueKey : "") + ")" : ""} | File: \`${m.path}\``);
       if (m.description) L.push(`- Description: ${md(m.description)}`);
       L.push(`- Built from: ${[...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))].join(", ") || "nothing (seed)"}`, `- Used by: ${m.downstream.join(", ") || "none (final model)"}`, "");
       if (m.kind === "seed") { L.push("Columns: " + m.columns.map((c) => c.name).join(", "), ""); return; }
@@ -90,7 +91,7 @@
     sections.push(`<h2>Statistics</h2><div class="cards">${[["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables used", `${s.sourceTablesUsed}/${s.sourceTables}`], ["Columns", s.columns], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain", s.maxDepth]].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("")}</div>`);
     sections.push(`<h2>Sources used</h2>${table(["Source table", "Used by", "Columns used"], result.sources.map((x) => [esc(`${x.source}.${x.table}`) + (x.declared ? "" : " <i>(not declared)</i>"), chips(x.usedBy), chips(x.usedColumns)]))}`);
     sections.push("<h2>Models</h2>" + result.models.map((m) => {
-      const head = `<h3 id="m-${esc(m.name)}">${esc(m.name)} <small>${esc(m.kind)} · ${esc(m.layer)} · ${esc(m.materialization)}</small></h3><p class="meta">${esc(m.path)}</p>${m.description ? `<p>${esc(m.description)}</p>` : ""}<p><b>Built from:</b> ${chips([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))])}<br><b>Used by:</b> ${chips(m.downstream)}</p>`;
+      const head = `<h3 id="m-${esc(m.name)}">${esc(m.name)} <small>${esc(m.kind)} · ${esc(m.layer)} · ${esc(m.materialization)}${m.incremental ? " (" + esc(m.incremental.effective || "default") + ")" : ""}</small></h3><p class="meta">${esc(m.path)}</p>${m.description ? `<p>${esc(m.description)}</p>` : ""}<p><b>Built from:</b> ${chips([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))])}<br><b>Used by:</b> ${chips(m.downstream)}</p>`;
       if (m.kind === "seed") return head + `<p>Columns: ${chips(m.columns.map((c) => c.name))}</p>`;
       return head + table(["Column", "Type", "Transformation", "Expression", "Direct parents", "Source columns", "Description"], m.columns.map((c) => [`<b>${esc(c.name)}</b>`, esc(c.dataType), esc(c.kind), `<code>${esc((c.expr || "").slice(0, 160))}</code>`, chips(c.deps.map(depLabel)), chips(leavesOf(result, m.name, c.name)), esc(c.description)]));
     }).join(""));

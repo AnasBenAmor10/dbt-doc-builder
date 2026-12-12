@@ -23,7 +23,11 @@
     after.models.forEach((a) => {
       const b = bm.get(a.name); if (!b) return;
       const changes = [], cols = { added: [], removed: [], lineage: [], expression: [], types: [] };
+      if (b.tableName && a.tableName && b.tableName.toLowerCase() !== a.tableName.toLowerCase()) changes.push({ type: "table name (alias)", detail: `${b.tableName} → ${a.tableName}` });
       if (b.materialization !== a.materialization) changes.push({ type: "materialization", detail: `${b.materialization} → ${a.materialization}` });
+      const bi = b.incremental, ai = a.incremental;
+      if ((bi && bi.strategy) !== (ai && ai.strategy) && (bi || ai)) changes.push({ type: "incremental strategy", detail: `${(bi && (bi.strategy || "default")) || "-"} → ${(ai && (ai.strategy || "default")) || "-"}` });
+      if (bi && ai && bi.uniqueKey !== ai.uniqueKey) changes.push({ type: "unique key", detail: `${bi.uniqueKey || "none"} → ${ai.uniqueKey || "none"}` });
       if (b.sql && a.sql && normSql(b.sql) !== normSql(a.sql)) changes.push({ type: "SQL", detail: "the code changed" });
       const up = setDiff(b.upstream.concat(b.upstreamSources).sort(), a.upstream.concat(a.upstreamSources).sort());
       up.added.forEach((x) => changes.push({ type: "input added", detail: x.replace(/^source:/, "") }));
