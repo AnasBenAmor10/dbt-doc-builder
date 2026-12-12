@@ -22,14 +22,14 @@
     export: '<path d="M12 3v12M7 11l5 5 5-5M4 20h16"/>',
   };
   let result = null, lineageCache = null;
-  const state = { csvSep: ";", tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
+  const state = { folder: "all", csvSep: ";", tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
 
   /* ------------------------------------------------------------- helpers */
   const chip = (text, cls, attrs) => `<span class="chip ${cls || ""}" ${attrs || ""}>${esc(text)}</span>`;
   const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const layCls = (m) => (m && m.kind !== "seed" ? " lay-" + slug(m.layer) : m ? " lay-seeds" : "");
   const tableMode = () => state.nameMode === "table";
-  const modelChip = (name) => { const m = result.modelMap.get(name); return m ? `<a class="chip" data-open-model="${esc(name)}" ${tableMode() && m.aliased ? `title="model: ${esc(name)}"` : ""}>${esc(tableMode() ? m.tableName : name)}</a>` : chip(name, "warn"); };
+  const modelChip = (name) => { const m = result.modelMap.get(name); return m ? `<a class="chip" data-open-model="${esc(name)}" ${tableMode() && m.aliased ? `title="model: ${esc(name)}"` : ""}>${esc(tableMode() ? m.tableName : name).replace(/_/g, "_<wbr>")}</a>` : chip(name, "warn"); };
   const sourceLabel = (id) => { const s = result.sourceMap && result.sourceMap.get(id); return tableMode() && s ? `${s.source}.${s.identifier || s.table}` : id.replace(/^source:/, ""); };
   const sourceChip = (id) => chip(sourceLabel(id), "src");
   const nodeName = (n) => (tableMode() ? n.tableName || n.label : n.label);
@@ -94,7 +94,7 @@
     result = res;
     lineageCache = null;
     const firstFinal = result.models.find((m) => m.isFinal) || result.models.find((m) => m.kind !== "seed");
-    Object.assign(state, { tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" });
+    Object.assign(state, { tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", folder: "all", tag: "all", dagFocus: null, impactRel: null, impactCol: "" });
     $("#welcome").hidden = true; $("#app").hidden = false;
     $("#project-title").textContent = result.project.name;
     const tg = $("#name-toggle"); if (tg) { tg.hidden = !anyAlias(); $("#name-mode").value = state.nameMode; }
@@ -214,16 +214,25 @@
     const q = state.search.toLowerCase();
     const allTags = [...new Set(result.models.flatMap((m) => m.tags || []))].sort();
     if (state.tag !== "all" && !allTags.includes(state.tag)) state.tag = "all";
-    const list = result.models.filter((m) => (state.layer === "all" || m.layer === state.layer) && (state.tag === "all" || (m.tags || []).includes(state.tag)) && (!q || m.name.toLowerCase().includes(q)));
-    const m = result.modelMap.get(state.model) || list[0];
+    // folders: every folder and sub-folder that holds models (choosing "staging" also lists staging/sap...)
+    const folderSet = new Set();
+    result.models.forEach((m) => { const parts = String(m.folder || "").split("/").filter(Boolean); parts.forEach((_, i) => folderSet.add(parts.slice(0, i + 1).join("/"))); });
+    const allFolders = [...folderSet].sort();
+    if (state.folder !== "all" && !folderSet.has(state.folder)) state.folder = "all";
+    const inFolder = (m) => state.folder === "all" || m.folder === state.folder || String(m.folder || "").startsWith(state.folder + "/");
+    const list = result.models.filter((m) => (state.layer === "all" || m.layer === state.layer) && (state.tag === "all" || (m.tags || []).includes(state.tag)) && inFolder(m) && (!q || m.name.toLowerCase().includes(q)));
+    const cur = result.modelMap.get(state.model);
+    const m = (cur && list.includes(cur) ? cur : list[0]) || cur; // the detail follows the filters
     v.innerHTML = `<div class="split"><div>
-        <div class="toolbar"><input type="search" id="m-search" placeholder="Search model…" value="${esc(state.search)}" style="flex:1;min-width:0" />
+        <div class="toolbar"><input type="search" id="m-search" placeholder="Search model…" value="${esc(state.search)}" style="flex:1 1 100%;min-width:0" />
         <select id="m-layer">${layers.map((l) => `<option ${l === state.layer ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
+        ${allFolders.length > 1 ? `<select id="m-folder" title="Filter by folder"><option value="all">all folders</option>${allFolders.map((f) => `<option value="${esc(f)}" ${f === state.folder ? "selected" : ""}>${esc(f.split("/").length > 1 ? "\u00a0\u00a0".repeat(f.split("/").length - 1) + f.split("/").pop() : f)}</option>`).join("")}</select>` : ""}
         ${allTags.length ? `<select id="m-tag" title="Filter by tag"><option value="all">all tags</option>${allTags.map((t) => `<option ${t === state.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}</div>
         <div class="list">${list.map((x) => `<button data-m="${esc(x.name)}" class="${m && x.name === m.name ? "active" : ""}">${esc(x.name)}<small>${x.aliased ? "alias " + esc(x.tableName) + " · " : ""}${x.kind !== "seed" ? "↑" + (x.transitiveUpstream || 0) + " up · ↓" + (x.transitiveDownstream || 0) + " down · " : ""}${esc(x.kind === "model" ? x.layer + " · " + x.materialization + (x.incremental && x.incremental.effective ? " (" + x.incremental.effective + ")" : "") : x.kind)} · ${x.columns.length} cols${x.isFinal ? " · final" : ""}</small></button>`).join("") || '<div class="empty">No model</div>'}</div></div>
       <div id="m-detail">${m ? modelDetail(m) : '<div class="empty">Select a model</div>'}</div></div>`;
     $("#m-search").addEventListener("input", (e) => { state.search = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#m-search"); i.focus(); i.setSelectionRange(pos, pos); });
     $("#m-layer").addEventListener("change", (e) => { state.layer = e.target.value; render(); });
+    const fd = $("#m-folder"); if (fd) fd.addEventListener("change", (e) => { state.folder = e.target.value; render(); });
     const tg = $("#m-tag"); if (tg) tg.addEventListener("change", (e) => { state.tag = e.target.value; render(); });
     v.querySelectorAll(".list button").forEach((b) => b.addEventListener("click", () => { state.model = b.dataset.m; render(); }));
     v.querySelectorAll("[data-trace]").forEach((r) => r.addEventListener("click", () => go("column", { model: m.name, column: r.dataset.trace })));
