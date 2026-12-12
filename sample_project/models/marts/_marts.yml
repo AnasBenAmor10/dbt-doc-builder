@@ -1,0 +1,19 @@
+version: 2
+
+models:
+  - name: dim_customers
+    description: Customer dimension with order history
+    columns:
+      - name: customer_id
+        description: Primary key
+        tests: [unique, not_null]
+  - name: fct_orders
+    description: One row per order with payment amounts
+    columns:
+      - name: order_id
+        tests: [unique, not_null]
+      - name: customer_id
+        tests:
+          - relationships:
+              to: ref('dim_customers')
+              field: customer_id

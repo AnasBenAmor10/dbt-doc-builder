@@ -1,0 +1,27 @@
+version: 2
+sources:
+  - name: raw   # comment
+    database: "DB"
+    tables:
+      - name: orders
+        description: >
+          Raw orders
+          table
+        columns:
+          - name: id
+            tests: [unique, not_null]
+          - name: status
+            data_tests:
+              - accepted_values:
+                  values: ['a', 'b']
+models:
+  - name: stg_orders
+    description: "Hi: there"
+    columns:
+      - name: customer_id
+        tests:
+          - relationships:
+              to: ref('stg_customers')
+              field: id
+      - name: x
+        description: "{{ doc('x') }}"

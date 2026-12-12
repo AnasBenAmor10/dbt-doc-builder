@@ -1,0 +1,44 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Raw tables loaded from the shop application
+    database: RAW_DB
+    schema: SHOP
+    tables:
+      - name: customers
+        description: One row per customer account
+        columns:
+          - name: id
+            description: Customer identifier
+            tests: [unique, not_null]
+          - name: first_name
+          - name: last_name
+          - name: email
+          - name: country
+      - name: orders
+        description: One row per order
+        columns:
+          - name: id
+            tests: [unique, not_null]
+          - name: customer_id
+          - name: status
+          - name: created_at
+      - name: order_items
+        columns:
+          - name: order_id
+          - name: product_id
+          - name: quantity
+      - name: products
+      - name: payments
+        columns:
+          - name: order_id
+          - name: method
+          - name: amount_cents
+      - name: web_events
+        description: Semi-structured web events
+        columns:
+          - name: payload
+          - name: loaded_at
+      - name: legacy_returns
+        description: Declared but not used by any model

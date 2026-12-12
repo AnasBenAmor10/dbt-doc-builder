@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>dbt Documentation Builder</title>
+  <link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand" id="brand" style="cursor:pointer" title="Back to start"><span class="logo">dbt</span><div><strong>Documentation Builder</strong><small>Sources, models, statistics and column lineage from a dbt project</small></div></div>
+    <div class="top-actions">
+      <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
+      <label class="btn primary" for="folder-input">Open dbt project folder</label>
+      <input id="folder-input" type="file" webkitdirectory directory multiple hidden />
+      <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme">Light mode</button>
+    </div>
+  </header>
+
+  <main>
+    <section id="welcome" class="welcome">
+      <div id="choice" class="choice-wrap">
+        <h1>What do you want to do?</h1>
+        <div class="choices">
+          <button class="choice" id="choose-doc" type="button"><b>Document a project</b><span>Sources, models, statistics, column lineage from the sources to the final models, and impact analysis. Add <code>target/manifest.json</code> for exact results.</span></button>
+          <button class="choice" id="choose-cmp" type="button"><b>Compare two versions</b><span>Pick the previous and the new version of a project: models and columns added, removed or changed, and what may break downstream.</span></button>
+        </div>
+        <p class="privacy">100% local: files are read by your browser only. Nothing is uploaded, no AI service is called.</p>
+      </div>
+
+      <div id="mode-doc" hidden>
+        <button class="back" type="button" data-back>← Back</button>
+        <div id="dropzone" class="dropzone" tabindex="0">
+          <h1>Drop your dbt project folder here</h1>
+          <p>or use <b>Open dbt project folder</b>. The folder must contain <code>dbt_project.yml</code>, <code>models/</code> and, if you have them, <code>seeds/</code>, <code>snapshots/</code> and <code>target/manifest.json</code>. A <code>manifest.json</code> alone also works.</p>
+          <p class="privacy">100% local: files are read by your browser only.</p>
+          <p id="progress" class="progress" role="status"></p>
+        </div>
+        <ul class="features">
+          <li><b>Sources used</b> by the project, with the columns each model reads</li>
+          <li><b>Statistics</b>: models by layer and materialization, tests, documentation coverage</li>
+          <li><b>How models are linked</b>: dependencies (ref / source) and join conditions</li>
+          <li><b>Columns per model</b> with type, expression and description</li>
+          <li><b>Column lineage</b> from raw source columns up to the final models</li>
+          <li><b>Impact analysis</b>: everything downstream of a table, model or column</li>
+          <li><b>More precise with <code>target/manifest.json</code></b> (from <code>dbt docs generate</code>): macros resolved, real column types</li>
+          <li><b>Exports</b>: interactive HTML to share, Markdown, CSV, JSON</li>
+        </ul>
+      </div>
+
+      <div id="mode-cmp" hidden>
+        <button class="back" type="button" data-back>← Back</button>
+        <h1 style="text-align:center">Compare two versions</h1>
+        <div class="slots">
+          <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder of the old version, or a snapshot (.json) saved earlier.</p>
+            <label class="btn primary" for="in-before-folder">Choose folder</label><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden />
+            <label class="btn ghost" for="in-before-json">Choose snapshot</label><input id="in-before-json" type="file" accept=".json,application/json" hidden />
+            <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder here)</p></div>
+          <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder of the current version of the project.</p>
+            <label class="btn primary" for="in-after-folder">Choose folder</label><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden />
+            <label class="btn ghost" for="in-after-json">Choose snapshot</label><input id="in-after-json" type="file" accept=".json,application/json" hidden />
+            <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder here)</p></div>
+        </div>
+        <p style="text-align:center"><button class="btn primary" id="cmp-go" type="button" disabled>Compare</button></p>
+        <p id="cmp-start-progress" class="progress" role="status" style="text-align:center"></p>
+        <p class="k" style="text-align:center">Each folder may contain <code>target/manifest.json</code> for more precise results.</p>
+      </div>
+    </section>
+
+    <div id="app" hidden>
+      <div class="project-bar"><h2 id="project-title"></h2><span id="project-meta"></span></div>
+      <nav class="tabs" id="tabs" role="tablist"></nav>
+      <div id="view" class="view"></div>
+    </div>
+  </main>
+
+  <script src="js/yaml.js"></script>
+  <script src="js/sql.js"></script>
+  <script src="js/lineage.js"></script>
+  <script src="js/manifest.js"></script>
+  <script src="js/project.js"></script>
+  <script src="js/diff.js"></script>
+  <script src="js/exporters.js"></script>
+  <script src="js/graph.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
