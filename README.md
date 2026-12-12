@@ -7,20 +7,81 @@ Give it a dbt project folder, get the documentation:
 - **How models are linked**: `ref()` / `source()` dependencies (graph) and the **join conditions** found in the SQL, plus YAML `relationships` tests
 - **Columns per model**: type, expression, transformation kind (direct, rename, expression, aggregation, window, macro...), description, tests
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
-- **Exports**: Markdown, standalone HTML report, CSV (lineage, columns, models, sources, relationships), JSON
+- **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
+- **Compare two versions** of a project (what changed, what may break)
+- **Exports**: Markdown, standalone HTML report, interactive HTML to share, CSV (lineage, columns, models, sources, relationships), JSON
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
+## Tour of the tool
+The screenshots below use the sample project in `sample_project/` (a fictional shop).
+
+### 1. Start screen
+Choose **Document a project** (one folder, everything below) or **Compare two versions**. Clicking the logo comes back here.
+
+![Start screen](docs/screenshots/01-start-screen.png)
+
+### 2. Overview
+Counts (models, seeds, snapshots, sources, columns, tests), models by layer and materialization, documentation coverage, the most impactful models and the models with the most inputs. Tags and source freshness appear here when the project defines them. *Things to review* lists whatever the reader could not understand.
+
+![Overview](docs/screenshots/02-overview.png)
+
+### 3. Sources
+Every source table read by the project, whether it is declared in YAML, which models read it and which columns are used (including columns reached through `SELECT *`). When the project has them, the table also shows column types, freshness thresholds / last results and tags.
+
+![Sources](docs/screenshots/03-sources.png)
+
+### 4. Models & columns
+Pick a model: path, materialization (and the incremental strategy for incremental models), warehouse table name (alias), tags, inputs, outputs, and every column with its type, expression, transformation kind, description and tests. Click a column to trace it.
+
+![Models and columns](docs/screenshots/04-models-and-columns.png)
+
+### 5. Model lineage
+The graph of how models are linked, from sources to final models. Focus on one model to see only its upstream and downstream; click a node to highlight its lineage. Switch the labels between model names and table names when some models use an `alias`.
+
+![Model lineage](docs/screenshots/05-model-lineage.png)
+
+### 6. Column lineage
+Choose a final model and a column: the graph goes back through every intermediate model to the raw source columns, with the transformations met on the way. A *Data types* view shows the type at each step when it is known.
+
+![Column lineage](docs/screenshots/06-column-lineage.png)
+
+### 7. Impact analysis
+"If this changes, what is affected?" Pick a source table or a model (and optionally one column). You get the models upstream and downstream (0 when there are none), grouped by level with a filter, the final models reached, the columns affected and the exposures downstream.
+
+![Impact analysis](docs/screenshots/07-impact-analysis.png)
+
+### 8. Compare two versions
+Choose a previous and a new folder (or a snapshot `.json` saved earlier).
+
+![Compare start](docs/screenshots/09-compare-start.png)
+
+The result lists added / removed / changed models, columns added or removed, changed lineage, type and incremental-strategy changes, possibly breaking changes, and the downstream models to re-check. Download it as Markdown or CSV.
+
+![Compare result](docs/screenshots/10-compare-result.png)
+
+### 9. Export and share
+Markdown, standalone HTML report, CSV (lineage, columns, models, sources, relationships), JSON, a snapshot for later comparisons, and **Share as interactive HTML**.
+
+![Export](docs/screenshots/08-export.png)
+
 ## Share it with someone (interactive HTML)
-After loading a project, click **Share as interactive HTML** (or the *Export* tab). You get ONE `.html` file with the whole documentation inside: overview, graph, models and columns, column lineage, search, exports. Send it by email or Teams; the recipient double-clicks it, nothing to install, nothing uploaded. Untick "Include the SQL code" if the SQL must not be shared.
+After loading a project, click **Share as interactive HTML** (or the *Export* tab). You get ONE `.html` file with the whole documentation inside: overview, graphs, models and columns, column lineage, impact analysis, search, exports (and the comparison if you started from one). Send it by email or Teams; the recipient double-clicks it, nothing to install, nothing uploaded. Untick "Include the SQL code" if the SQL must not be shared.
 
 ## Use it
-The start screen asks what you want to do: **Document a project** (one folder, everything below) or **Compare two versions** (previous + new folder or snapshot, then *Compare*). Clicking the logo goes back to this screen.
-1. Double-click `index.html` (Chrome or Edge).
-2. Click **Open dbt project folder** (or drag the folder onto the page). Pick the folder that contains `dbt_project.yml`.
+1. Open `index.html` (Chrome or Edge), or the hosted copy if you deployed it (see below).
+2. Choose **Document a project**, then **Open dbt project folder** (or drag the folder onto the page). Pick the folder that contains `dbt_project.yml`.
 3. Browse the tabs. Click a column in *Models & columns* to trace it.
 
-Reads: `dbt_project.yml`, `models/**/*.sql`, `*.yml` (sources, models, seeds, snapshots, exposures), `seeds/*.csv` (header only), `snapshots/*.sql`. It ignores `target/`, `dbt_packages/`, `logs/`, `.git/`.
+Reads: `dbt_project.yml`, `models/**/*.sql`, `*.yml` (sources, models, seeds, snapshots, exposures), `seeds/*.csv` (header only), `snapshots/*.sql`. It ignores `dbt_packages/`, `logs/`, `.git/` and `target/` except the dbt artifacts below.
+
+### More precise results with the dbt artifacts (optional)
+Keep the `target/` folder in the project you load:
+- `target/manifest.json`: compiled SQL (macros already resolved), aliases and schemas, incremental strategy, tags, source freshness thresholds, tests, exposures.
+- `target/catalog.json` (`dbt docs generate`): real column types of models and sources.
+- `target/sources.json` (`dbt source freshness`): last freshness status of each source.
+
+Without them the tool still works from the SQL and YAML; it only shows what it can determine and leaves the rest empty.
 
 ## How the lineage is computed
 A built-in SQL reader (Snowflake-friendly) parses each model after resolving Jinja (`ref`, `source`, `config`, `var`, `{% if %}`, `{% for %}`, `dbt_utils.star`, macros with column-name strings such as `generate_surrogate_key`). It handles CTEs, subqueries, joins (ON / USING), UNION, window functions, `SELECT *` (with EXCLUDE / REPLACE / RENAME), casts, `::` and JSON paths, `FLATTEN`.
@@ -34,11 +95,15 @@ Good to know:
 
 ## Files
 - `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph)
-- `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/project.js` (analysis engine), `js/exporters.js`
+- `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js` (`node tests/run.js` checks the lineage on the demo project)
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js` (run each with `node tests/<file>.js`)
+- `docs/screenshots/` the images used in this README
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
 - `tools/serve.js` optional local server (`node tools/serve.js`, then http://localhost:4000)
 
+## Deploy it (optional)
+It is a static site: no build step. On Vercel, import the repository with Framework "Other" and no build command. `.vercelignore` keeps the sample project, tests, tools and screenshots out of the deployment.
+
 ## Ideas for later
-Use `target/manifest.json` / compiled SQL when available, AI-written descriptions (only for non-confidential projects), Git history of the documentation, publish as a static site.
+AI-written descriptions (only for non-confidential projects), Git history of the documentation, `run_results.json` (durations and statuses).
