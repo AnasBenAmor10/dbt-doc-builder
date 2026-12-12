@@ -8,11 +8,26 @@
 
   const VIEWER = !!window.DbtDocData; // true inside an exported interactive HTML file
   const TABS = [["overview", "Overview"], ["sources", "Sources"], ["models", "Models & columns"], ["dag", "Model lineage"], ["column", "Column lineage"], ["final", "Sources → final models"], ["relations", "Relationships"], ["impact", "Impact analysis"], ["compare", "Compare versions"], ["export", "Export"]];
+  const TAB_GROUPS = [["Explore", ["overview", "sources", "models"]], ["Lineage", ["dag", "column", "final", "relations"]], ["Analyze", ["impact", "compare"]], ["Share", ["export"]]];
+  const ICONS = {
+    overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
+    sources: '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+    models: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 10v10"/>',
+    dag: '<circle cx="5" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="12" r="2"/><path d="M7 6c6 0 4 6 10 6M7 18c6 0 4-6 10-6"/>',
+    column: '<path d="M4 6h5M4 12h5M4 18h5M9 6h3a4 4 0 0 1 4 4v4a4 4 0 0 0 4 4"/>',
+    final: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>',
+    relations: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+    impact: '<circle cx="12" cy="12" r="2"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M18 6l-2.5 2.5M8.5 15.5L6 18"/>',
+    compare: '<path d="M7 4v14M7 18l-3-3M7 18l3-3M17 20V6M17 6l-3 3M17 6l3 3"/>',
+    export: '<path d="M12 3v12M7 11l5 5 5-5M4 20h16"/>',
+  };
   let result = null, lineageCache = null;
-  const state = { tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
+  const state = { csvSep: ";", tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
 
   /* ------------------------------------------------------------- helpers */
   const chip = (text, cls, attrs) => `<span class="chip ${cls || ""}" ${attrs || ""}>${esc(text)}</span>`;
+  const slug = (s) => String(s || "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const layCls = (m) => (m && m.kind !== "seed" ? " lay-" + slug(m.layer) : m ? " lay-seeds" : "");
   const tableMode = () => state.nameMode === "table";
   const modelChip = (name) => { const m = result.modelMap.get(name); return m ? `<a class="chip" data-open-model="${esc(name)}" ${tableMode() && m.aliased ? `title="model: ${esc(name)}"` : ""}>${esc(tableMode() ? m.tableName : name)}</a>` : chip(name, "warn"); };
   const sourceLabel = (id) => { const s = result.sourceMap && result.sourceMap.get(id); return tableMode() && s ? `${s.source}.${s.identifier || s.table}` : id.replace(/^source:/, ""); };
@@ -23,11 +38,12 @@
   const kindSpan = (k) => `<span class="kind-${esc(k)}">${esc(k)}</span>`;
   const leaves = (m, c) => result.trace(m, c).leaves;
   const leafChips = (m, c) => { const l = leaves(m, c); return l.length ? l.map((x) => chip(`${x.label}.${x.col}`, x.type === "source" ? "src" : "")).join("") : '<span class="k">-</span>'; };
+  const csv = (headers, rows) => X.toCsv(headers, rows, { sep: state.csvSep === "tab" ? "\t" : state.csvSep });
   const allRows = () => lineageCache || (lineageCache = P.lineageRows(result, false));
   const pct = (a, b) => (b ? Math.round((100 * a) / b) : 0);
 
   function download(name, text, type) {
-    const blob = new Blob([text], { type: type || "text/plain;charset=utf-8" });
+    const blob = new Blob([/\.csv$/i.test(name) && typeof text === "string" ? "\ufeff" + text : text], { type: type || "text/plain;charset=utf-8" }); // BOM: Excel reads accents correctly
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
@@ -82,7 +98,8 @@
     $("#welcome").hidden = true; $("#app").hidden = false;
     $("#project-title").textContent = result.project.name;
     const tg = $("#name-toggle"); if (tg) { tg.hidden = !anyAlias(); $("#name-mode").value = state.nameMode; }
-    $("#project-meta").textContent = `${result.stats.models} models · ${result.stats.sourceTables} source tables · ${result.stats.columns} columns`;
+    $("#project-meta").innerHTML = [["models", result.stats.models], ["source tables", result.stats.sourceTables], ["columns", result.stats.columns]].map(([l, n]) => `<span><b>${n}</b>${l}</span>`).join("");
+    document.body.classList.add("in-app");
     const share = $("#btn-share"); if (share && !VIEWER) share.hidden = !window.DbtDocAssets;
     buildTabs(); render();
     window.scrollTo(0, 0);
@@ -98,7 +115,11 @@
 
   /* ---------------------------------------------------------------- tabs */
   function buildTabs() {
-    $("#tabs").innerHTML = TABS.filter(([id]) => !(VIEWER && id === "compare" && !result.diff)).map(([id, label]) => `<button class="tab" role="tab" data-tab="${id}">${label}</button>`).join("");
+    const avail = new Map(TABS.filter(([id]) => !(VIEWER && id === "compare" && !result.diff)));
+    $("#tabs").innerHTML = TAB_GROUPS.map(([g, ids]) => {
+      const btns = ids.filter((id) => avail.has(id)).map((id) => `<button class="tab" role="tab" data-tab="${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${avail.get(id)}</button>`).join("");
+      return btns ? `<div class="tabgroup">${g}</div>${btns}` : "";
+    }).join("");
   }
   function go(tab, patch) { Object.assign(state, patch || {}, { tab }); render(); }
   function render() {
@@ -106,12 +127,13 @@
     const view = $("#view");
     ({ overview, sources, models, dag, column, final, relations, impact: impactTab, compare: compareTab, export: exportTab }[state.tab])(view);
     view.querySelectorAll("[data-open-model]").forEach((a) => a.addEventListener("click", () => go("models", { model: a.dataset.openModel })));
+    view.querySelectorAll(".cards").forEach((c) => { const n = c.children.length; c.style.setProperty("--cols", n <= 5 ? n : n % 5 === 0 ? 5 : n % 4 === 0 ? 4 : n % 3 === 0 ? 3 : 5); }); // balanced rows of figures
   }
 
   /* ------------------------------------------------------------ overview */
   function bars(obj) {
     const max = Math.max(1, ...Object.values(obj));
-    return Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><i style="width:${Math.max(6, (v / max) * 220)}px"></i><b>${v}</b></div>`).join("");
+    return Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bar"><span>${esc(k)}</span><i class="lay-${slug(k)}" style="width:${Math.max(6, (v / max) * 220)}px"></i><b>${v}</b></div>`).join("");
   }
   const typeGaps = () => result.models.some((m) => m.kind !== "seed" && m.columns.some((c) => !c.dataType));
   function tagsFreshnessPanel() {
@@ -144,7 +166,7 @@
       <div class="cards">
         ${card(s.models, "dbt models")}${card(s.sourceTablesUsed + " / " + s.sourceTables, "source tables used / declared")}${card(s.columns, "columns in models")}
         ${card(s.finalModels, "final models")}${card(s.maxDepth, "longest chain (models)")}${card(s.edges, "dependencies")}
-        ${card(s.tests, "tests")}${card(s.seeds, "seeds")}${card(s.snapshots, "snapshots")}${card(s.relationships, "join relationships")}
+        ${card(s.tests, s.tests === 1 ? "test" : "tests")}${card(s.seeds, s.seeds === 1 ? "seed" : "seeds")}${card(s.snapshots, s.snapshots === 1 ? "snapshot" : "snapshots")}${card(s.relationships, "join relationships")}
       </div>
       <div class="grid2">
         <div class="panel"><h3 style="margin-top:0">Models by layer</h3>${bars(s.byLayer)}<h3>Models by materialization</h3>${bars(s.byMaterialization)}${s.byIncrementalStrategy && Object.keys(s.byIncrementalStrategy).length ? `<h3>Incremental models by strategy</h3>${bars(s.byIncrementalStrategy)}` : ""}</div>
@@ -153,9 +175,9 @@
           ${cov("Models with at least one test", s.models + s.snapshots - s.modelsWithoutTests.length, s.models + s.snapshots)}
           ${cov("Source tables used", s.sourceTablesUsed, s.sourceTables)}</div>
         <div class="panel"><h3 style="margin-top:0">Most impactful models (downstream count)</h3>
-          <table><tbody>${s.topDownstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} models depend on it</td></tr>`).join("") || '<tr><td class="k">No dependencies</td></tr>'}</tbody></table></div>
+          <table><tbody>${s.topDownstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} model${x.n === 1 ? "" : "s"} depend${x.n === 1 ? "s" : ""} on it</td></tr>`).join("") || '<tr><td class="k">No dependencies</td></tr>'}</tbody></table></div>
         <div class="panel"><h3 style="margin-top:0">Models with the most inputs</h3>
-          <table><tbody>${s.topUpstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} inputs</td></tr>`).join("")}</tbody></table></div>
+          <table><tbody>${s.topUpstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} input${x.n === 1 ? "" : "s"}</td></tr>`).join("")}</tbody></table></div>
       </div>
       ${precisionBox()}
       ${tagsFreshnessPanel()}
@@ -272,12 +294,12 @@
     }
     const nodes = [];
     result.sources.forEach((s) => { if ((!keep || keep.has(s.id)) && (s.usedBy.length || !keep)) nodes.push({ id: s.id, label: sourceLabel(s.id), layer: 0, cls: "n-source" }); });
-    result.models.forEach((m) => { if (!keep || keep.has("model:" + m.name)) nodes.push({ id: "model:" + m.name, label: tableMode() ? m.tableName : m.name, sub: m.kind === "seed" ? "seed" : m.layer + " · " + m.materialization, layer: lays.get(m.name), cls: m.kind === "seed" ? "n-seed" : m.isFinal ? "n-final" : "" }); });
+    result.models.forEach((m) => { if (!keep || keep.has("model:" + m.name)) nodes.push({ id: "model:" + m.name, label: tableMode() ? m.tableName : m.name, sub: m.kind === "seed" ? "seed" : m.layer + " · " + m.materialization, layer: lays.get(m.name), cls: (m.kind === "seed" ? "n-seed" : m.isFinal ? "n-final" : "") + layCls(m) }); });
     const ids = new Set(nodes.map((n) => n.id));
     const edges = result.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
     v.innerHTML = `<div class="toolbar"><label>Focus on a model (its upstream and downstream only): <select id="d-focus"><option value="">Whole project</option>${result.models.map((m) => `<option value="${esc(m.name)}" ${m.name === focus ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>
       <span class="k">Click a node to highlight its lineage, double-click the background to reset.</span></div>
-      <div class="legend"><span><b style="border-color:var(--orange)"></b>source table</span><span><b style="border-color:var(--blue)"></b>seed</span><span><b style="border-color:var(--line)"></b>model</span><span><b style="border-color:var(--green)"></b>final model</span></div>
+      <div class="legend"><span><i class="sw" style="background:var(--c-src)"></i>source table</span><span><i class="sw" style="background:var(--c-stg)"></i>staging</span><span><i class="sw" style="background:var(--c-int)"></i>intermediate</span><span><i class="sw" style="background:var(--c-mrt)"></i>marts</span><span><i class="sw" style="background:var(--c-seed)"></i>seed</span><span><b style="border-color:var(--c-mrt)"></b>final model</span></div>
       <div class="graphbox" id="dag-box"></div><p id="dag-info" class="k"></p>`;
     $("#d-focus").addEventListener("change", (e) => { state.dagFocus = e.target.value || null; render(); });
     G.render($("#dag-box"), nodes, edges, {
@@ -314,7 +336,7 @@
     const typeView = state.lineageView === "types";
     const changed = (n) => { const pt = n.deps.map((d) => byId.get(d)).filter((x) => x && x.dataType); return !!(n.dataType && pt.length && pt.some((x) => x.dataType.toLowerCase() !== n.dataType.toLowerCase())); };
     const nodes = t.nodes.map((n) => {
-      const base = n.type === "source" ? "n-source" : n.type === "seed" ? "n-seed" : n.id === t.root ? "n-final" : "";
+      const base = (n.type === "source" ? "n-source" : n.type === "seed" ? "n-seed" : n.id === t.root ? "n-final" : "") + (n.type === "model" || n.type === "seed" ? layCls(result.modelMap.get(n.label)) : "");
       const extra = typeView ? (changed(n) ? " n-typechg" : n.dataType ? "" : " n-typeunk") : "";
       return { id: n.id, label: typeView ? (n.dataType || "type unknown") : nodeName(n), sub: typeView ? `${nodeName(n)}.${n.col}` : n.col + (n.dataType ? " · " + n.dataType : ""), layer: n.layer, cls: base + extra, title: `${nodeName(n)}.${n.col}${n.dataType ? " : " + n.dataType : ""}${n.expr ? "\n" + n.expr : ""}` };
     });
@@ -341,7 +363,7 @@
       </tbody></table></div>${filtered.length > 1500 ? '<p class="k">Showing the first 1500 rows. Use the filters or download the CSV.</p>' : ""}`;
     $("#f-model").addEventListener("change", (e) => { state.fmodel = e.target.value; render(); });
     $("#f-search").addEventListener("input", (e) => { state.fsearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#f-search"); i.focus(); i.setSelectionRange(pos, pos); });
-    $("#f-csv").addEventListener("click", () => download("column_lineage_final_models.csv", X.toCsv(X.LINEAGE_HEADERS, filtered)));
+    $("#f-csv").addEventListener("click", () => download("column_lineage_final_models.csv", csv(X.LINEAGE_HEADERS, filtered)));
     v.querySelectorAll("[data-trace-model]").forEach((a) => a.addEventListener("click", () => go("column", { model: a.dataset.traceModel, column: a.dataset.traceCol })));
   }
 
@@ -427,7 +449,7 @@
     v.querySelectorAll("button.lvl").forEach((b) => b.addEventListener("click", () => { lv[b.dataset.dir] = b.dataset.lvl; render(); }));
     $("#i-target").addEventListener("change", (e) => { state.impactRel = e.target.value; state.impactCol = ""; state.lvl = null; render(); });
     $("#i-col").addEventListener("change", (e) => { state.impactCol = e.target.value; state.lvl = null; render(); });
-    $("#i-csv").addEventListener("click", () => download(`impact_${state.impactRel.replace(/^\w+:/, "")}${state.impactCol ? "_" + state.impactCol : ""}.csv`, X.toCsv(["direction", "model", "steps", "type", "final", "path", "exposures", "via", "columns"], impactRows(res).map((r) => Object.assign({ direction: "downstream", type: "model" }, r, { steps: r.distance })).concat(upRes ? upRes.items.map((x) => ({ direction: "upstream", model: x.name, steps: x.hops, type: x.type, final: "", path: x.path.join(" > "), exposures: "", via: "", columns: x.columns.join("; ") })) : []))));
+    $("#i-csv").addEventListener("click", () => download(`impact_${state.impactRel.replace(/^\w+:/, "")}${state.impactCol ? "_" + state.impactCol : ""}.csv`, csv(["direction", "model", "steps", "type", "final", "path", "exposures", "via", "columns"], impactRows(res).map((r) => Object.assign({ direction: "downstream", type: "model" }, r, { steps: r.distance })).concat(upRes ? upRes.items.map((x) => ({ direction: "upstream", model: x.name, steps: x.hops, type: x.type, final: "", path: x.path.join(" > "), exposures: "", via: "", columns: x.columns.join("; ") })) : []))));
   }
 
   /* ------------------------------------------------------------- compare */
@@ -460,7 +482,7 @@
       ${d.sources.added.length || d.sources.removed.length || d.sources.changed.length ? `<h3>Sources</h3><ul>${d.sources.added.map((x) => `<li>added: ${chip(x.id, "src")}</li>`).join("")}${d.sources.removed.map((x) => `<li>removed: ${chip(x.id, "warn")}${x.usedBy.length ? " still used by " + x.usedBy.map(modelChip).join("") : ""}</li>`).join("")}${d.sources.changed.map((x) => `<li>${chip(x.id, "src")} columns +[${esc(x.added.join(", "))}] −[${esc(x.removed.join(", "))}]${x.note ? " · " + esc(x.note) : ""}</li>`).join("")}</ul>` : ""}
       ${d.impacted.length ? `<h3>Downstream models to re-check (${d.impacted.length})</h3><p class="k">Not changed themselves, but they read from something that changed.</p><p>${d.impacted.map(modelChip).join("")}</p>` : ""}`;
     $("#cmp-md").addEventListener("click", () => download(`${result.project.name}_changes.md`, DF.toMarkdown(d), "text/markdown;charset=utf-8"));
-    $("#cmp-csv").addEventListener("click", () => download(`${result.project.name}_changes.csv`, X.toCsv(DF.CSV_HEADERS, DF.csvRows(d))));
+    $("#cmp-csv").addEventListener("click", () => download(`${result.project.name}_changes.csv`, csv(DF.CSV_HEADERS, DF.csvRows(d))));
     wireBaseline();
   }
   function wireBaseline() {
@@ -495,7 +517,7 @@
   /* ----------------------------------------------- start screen: choose what to do */
   const slots = { before: null, after: null };
   function setMode(m) { $("#choice").hidden = m !== "choice"; $("#mode-doc").hidden = m !== "doc"; $("#mode-cmp").hidden = m !== "cmp"; $("#welcome").hidden = false; }
-  function showChoice() { $("#app").hidden = true; setMode("choice"); }
+  function showChoice() { $("#app").hidden = true; document.body.classList.remove("in-app"); setMode("choice"); window.scrollTo(0, 0); }
   function setSlot(which, entries) {
     slots[which] = entries && entries.length ? entries : null;
     const names = entries && entries.length ? (entries.length === 1 && /\.json$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${entries.length} files)`) : "Nothing chosen (you can also drop a folder here)";
@@ -523,23 +545,27 @@
   /* -------------------------------------------------------------- export */
   function exportTab(v) {
     const name = result.project.name;
-    const items = [
-      ...(window.DbtDocAssets && !VIEWER ? [["Interactive HTML (share this)", "One .html file with everything inside: graph, model details, column lineage, search. Your colleague just double-clicks it, nothing to install. Tick the box below to leave the SQL code out.", () => shareViewer()]] : []),
+    const canShare = window.DbtDocAssets && !VIEWER;
+    const docs = [
+      ...(canShare ? [["Interactive HTML (share this)", "One .html file with everything inside: graph, model details, column lineage, search. Your colleague just double-clicks it, nothing to install.", () => shareViewer()]] : []),
       ["Markdown documentation", "One .md file: statistics, sources, every model with its columns, relationships and column lineage.", () => download(`${name}_documentation.md`, X.toMarkdown(result), "text/markdown;charset=utf-8")],
       ["HTML report", "A standalone page you can send to colleagues or print to PDF.", () => download(`${name}_documentation.html`, X.toHtml(result), "text/html;charset=utf-8")],
-      ["Column lineage CSV (final models)", "Final model column ↔ raw source column, with the full path.", () => download(`${name}_lineage_final_models.csv`, X.toCsv(X.LINEAGE_HEADERS, P.lineageRows(result, true)))],
-      ["Column lineage CSV (all models)", "Same for every model of the project.", () => download(`${name}_lineage_all_models.csv`, X.toCsv(X.LINEAGE_HEADERS, allRows()))],
-      ["Columns CSV", "Every column of every model: type, description, expression, parents, source columns.", () => download(`${name}_columns.csv`, X.toCsv(X.COLUMN_HEADERS, X.columnRows(result)))],
-      ["Models CSV", "One line per model: layer, materialization, inputs, outputs, depth.", () => download(`${name}_models.csv`, X.toCsv(X.MODEL_HEADERS, X.modelRows(result)))],
-      ["Sources CSV", "Source tables, who uses them and which columns.", () => download(`${name}_sources.csv`, X.toCsv(X.SOURCE_HEADERS, X.sourceRows(result)))],
-      ["Relationships CSV", "Joins and relationship tests.", () => download(`${name}_relationships.csv`, X.toCsv(X.REL_HEADERS, X.relationshipRows(result)))],
-      ["Snapshot for comparison (.json)", "Save this version now. Later, load it in the Compare tab to see what changed since. Includes the SQL unless you untick the box.", () => download(`${name}_snapshot_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(P.serialize(result, { includeSql: !state.noSql })), "application/json")],
+    ];
+    const data = [
+      ["Snapshot for comparison (.json)", "Save this version now. Later, load it in the Compare tab to see what changed since.", () => download(`${name}_snapshot_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(P.serialize(result, { includeSql: !state.noSql })), "application/json")],
       ["JSON (everything)", "All the data of this analysis, for your own scripts.", () => download(`${name}_documentation.json`, X.toJson(result), "application/json")],
     ];
-    const sqlOpt = window.DbtDocAssets && !VIEWER ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> Include the SQL code in the shared HTML (untick for a lighter, less revealing file)</label></p>` : "";
-    v.innerHTML = `${sqlOpt}<div class="exp">${items.map((it, i) => `<div class="panel"><b>${it[0]}</b><p>${it[1]}</p><button class="btn primary" data-exp="${i}" type="button">Download</button></div>`).join("")}</div>`;
+    const card = (it, i, key) => `<div class="panel"><b>${it[0]}</b><p>${it[1]}</p><button class="btn primary" data-${key}="${i}" type="button">Download</button></div>`;
+    const sqlOpt = canShare ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> Include the SQL code in the shared HTML and in the snapshot (untick for a lighter, less revealing file)</label></p>` : "";
+    v.innerHTML = `${sqlOpt}
+      <h3 class="exp-h">Documentation to read or share</h3><div class="exp">${docs.map((d, i) => card(d, i, "doc")).join("")}</div>
+      <h3 class="exp-h">Excel workbook (coloured, one sheet per table)</h3>
+      <div class="exp"><div class="panel" style="grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:260px"><b>${esc(name)}.xlsx</b><p style="margin:4px 0 0">One file, 7 sheets: <strong>Summary</strong> (key figures, clickable list of sheets, colour legend), <strong>Models</strong>, <strong>Columns</strong>, <strong>Sources</strong>, <strong>Relationships</strong>, <strong>Lineage (final models)</strong>, <strong>Lineage (all models)</strong>. Coloured headers, rows banded per model, colours by layer, materialization and transformation kind, frozen header, filters on every column.</p></div><button class="btn primary" id="xlsx-dl" type="button">Download Excel</button></div></div>
+      <h3 class="exp-h">Data for later</h3><div class="exp">${data.map((d, i) => card(d, i, "dat")).join("")}</div>`;
     const cb = $("#opt-sql"); if (cb) cb.addEventListener("change", () => { state.noSql = !cb.checked; });
-    v.querySelectorAll("[data-exp]").forEach((b) => b.addEventListener("click", () => items[+b.dataset.exp][2]()));
+    v.querySelectorAll("[data-doc]").forEach((b) => b.addEventListener("click", () => docs[+b.dataset.doc][2]()));
+    v.querySelectorAll("[data-dat]").forEach((b) => b.addEventListener("click", () => data[+b.dataset.dat][2]()));
+    $("#xlsx-dl").addEventListener("click", () => download(`${name}_documentation.xlsx`, X.workbook(result, allRows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
   }
 
   /* -------------------------------------------------------------- wiring */
@@ -566,7 +592,7 @@
   $("#choose-doc").addEventListener("click", () => setMode("doc"));
   $("#choose-cmp").addEventListener("click", () => setMode("cmp"));
   document.querySelectorAll("[data-back]").forEach((b) => b.addEventListener("click", () => setMode("choice")));
-  $("#brand").addEventListener("click", () => { if (!VIEWER) showChoice(); });
+  document.querySelectorAll("[data-home]").forEach((b) => b.addEventListener("click", () => { if (!VIEWER) showChoice(); }));
   ["before", "after"].forEach((w) => {
     const fromInput = (e) => { setSlot(w, [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f }))); e.target.value = ""; };
     $("#in-" + w + "-folder").addEventListener("change", fromInput);
@@ -584,13 +610,16 @@
   $("#cmp-go").addEventListener("click", startCompare);
   const shareBtn = $("#btn-share");
   if (shareBtn) shareBtn.addEventListener("click", () => { go("export"); });
-  $("#btn-theme").addEventListener("click", () => {
-    const dark = document.documentElement.dataset.theme === "dark";
-    document.documentElement.dataset.theme = dark ? "light" : "dark";
-    $("#btn-theme").textContent = dark ? "Dark mode" : "Light mode";
+  const themeBtn = $("#btn-theme"), paintTheme = () => { themeBtn.textContent = document.documentElement.dataset.theme === "dark" ? "Light mode" : "Dark mode"; };
+  paintTheme();
+  themeBtn.addEventListener("click", () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next; paintTheme();
+    try { localStorage.setItem("dbtdoc-theme", next); } catch (e) { /* private mode */ }
   });
   if (VIEWER) { // exported viewer: hide loading controls and open the embedded project
-    $("#brand").style.cursor = "default";
+    document.querySelectorAll("[data-home]").forEach((b) => { b.style.cursor = "default"; b.title = ""; });
+    const sl = $(".side-link"); if (sl) sl.hidden = true;
     ['label[for="folder-input"]', "#btn-share"].forEach((q) => { const n = $(q); if (n) n.hidden = true; });
     const note = document.createElement("small"); note.className = "k"; note.textContent = "Read-only interactive documentation · generated " + new Date(window.DbtDocData.meta.generatedAt).toLocaleString();
     $(".top-actions").prepend(note);

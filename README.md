@@ -9,7 +9,7 @@ Give it a dbt project folder, get the documentation:
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
 - **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
 - **Compare two versions** of a project (what changed, what may break)
-- **Exports**: Markdown, standalone HTML report, interactive HTML to share, CSV (lineage, columns, models, sources, relationships), JSON
+- **Exports**: coloured Excel workbook, Markdown, standalone HTML report, interactive HTML to share, JSON
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
@@ -60,8 +60,11 @@ The result lists added / removed / changed models, columns added or removed, cha
 
 ![Compare result](docs/screenshots/10-compare-result.png)
 
-### 9. Export and share
-Markdown, standalone HTML report, CSV (lineage, columns, models, sources, relationships), JSON, a snapshot for later comparisons, and **Share as interactive HTML**.
+### 9. Export
+The Export tab is organised in three blocks:
+- **Documentation to read or share**: interactive HTML, Markdown, HTML report.
+- **Excel workbook** (example: [`docs/example_shop_analytics.xlsx`](docs/example_shop_analytics.xlsx)): one `.xlsx` file with 7 sheets: *Summary* (key figures, clickable list of sheets, colour legend), *Models*, *Columns*, *Sources*, *Relationships*, *Lineage (final models)* and *Lineage (all models)*. Coloured headers, rows banded per model, colours by layer / materialization / transformation kind / freshness status, frozen header row and filters on every column.
+- **Data for later**: snapshot for comparisons, full JSON.
 
 ![Export](docs/screenshots/08-export.png)
 
@@ -97,7 +100,7 @@ Good to know:
 - `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph)
 - `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js` (run each with `node tests/<file>.js`)
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js` (run each with `node tests/<file>.js`)
 - `docs/screenshots/` the images used in this README
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
 - `tools/serve.js` optional local server (`node tools/serve.js`, then http://localhost:4000)

@@ -55,7 +55,8 @@
       const q = xy.get(n.id);
       const g = el("g", { class: `node ${n.cls || ""}`, transform: `translate(${q.x},${q.y})`, tabindex: "0" });
       g.appendChild(el("title", {}, n.title || (n.sub ? `${n.label}.${n.sub}` : n.label)));
-      g.appendChild(el("rect", { width: W, height: H, rx: 9 }));
+      g.appendChild(el("rect", { width: W, height: H, rx: 8 }));
+      g.appendChild(el("rect", { class: "bar", x: 0, y: 5, width: 4, height: H - 10, rx: 2 })); // the stage colour (source, staging, ...) is set by the node class
       const clip = (s, n2) => (s.length > n2 ? s.slice(0, n2 - 1) + "…" : s);
       if (n.sub) { g.appendChild(el("text", { x: 12, y: 19, class: "t1" }, clip(n.label, 28))); g.appendChild(el("text", { x: 12, y: 36, class: "t2" }, clip(n.sub, 30))); }
       else g.appendChild(el("text", { x: 12, y: H / 2 + 5, class: "t1" }, clip(n.label, 29)));

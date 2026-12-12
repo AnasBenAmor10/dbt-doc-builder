@@ -1,78 +1,90 @@
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="light">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>dbt Documentation Builder</title>
+  <script>try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
-  <header class="top">
-    <div class="brand" id="brand" style="cursor:pointer" title="Back to start"><span class="logo">dbt</span><div><strong>Documentation Builder</strong><small>Sources, models, statistics and column lineage from a dbt project</small></div></div>
-    <div class="top-actions">
-      <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
-      <label class="btn primary" for="folder-input">Open dbt project folder</label>
-      <input id="folder-input" type="file" webkitdirectory directory multiple hidden />
-      <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme">Light mode</button>
+  <div class="layout">
+    <aside class="side" id="side">
+      <button class="brand" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav>
+      <div class="side-foot"><button class="side-link" type="button" data-home>Open another project</button><small>Runs in your browser. Nothing is uploaded.</small></div>
+    </aside>
+
+    <div class="content">
+      <header class="top">
+        <button class="brand brand-top" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
+        <div class="top-actions">
+          <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
+          <label class="btn" for="folder-input">Open project folder</label>
+          <input id="folder-input" type="file" webkitdirectory directory multiple hidden />
+          <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme">Dark mode</button>
+        </div>
+      </header>
+
+      <main>
+        <section id="welcome" class="welcome">
+          <div id="choice" class="hero">
+            <div class="hero-copy">
+              <h1>Trace every column back to its source</h1>
+              <p class="lead">Open a dbt project and get its lineage, impact analysis and documentation in seconds. Everything is computed in your browser.</p>
+              <div class="choices">
+                <button class="choice primary" id="choose-doc" type="button"><span class="choice-title">Document a project</span><span class="choice-text">Sources, models, column lineage from the sources to the final models, impact analysis and exports.</span></button>
+                <button class="choice" id="choose-cmp" type="button"><span class="choice-title">Compare two versions</span><span class="choice-text">See which models and columns were added, removed or changed, and what may break downstream.</span></button>
+              </div>
+              <p class="privacy">Your files stay on your computer. Nothing is uploaded and no AI service is called.</p>
+            </div>
+            <figure class="hero-fig">
+              <svg class="hero-map" viewBox="0 0 600 400" role="img" aria-label="Example of column lineage: raw.payments.amount_cents flows through stg_payments.amount to fct_orders.balance_due"><text class="lane lane-src" x="8" y="22">Sources</text><rect class="laneline lane-src" x="8" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-stg" x="158" y="22">Staging</text><rect class="laneline lane-stg" x="158" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-int" x="308" y="22">Intermediate</text><rect class="laneline lane-int" x="308" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-mrt" x="458" y="22">Marts</text><rect class="laneline lane-mrt" x="458" y="30" width="124" height="3" rx="1.5"/><path class="e" d="M132 70C145 70 145 70 158 70"/><path class="e" d="M132 150C145 150 145 150 158 150"/><path class="e" d="M132 230C145 230 145 230 158 230"/><path class="e" d="M132 310C145 310 145 310 158 310"/><path class="e" d="M282 70C370 70 370 110 458 110"/><path class="e" d="M282 230C295 230 295 190 308 190"/><path class="e" d="M432 190C445 190 445 110 458 110"/><path class="e" d="M282 310C295 310 295 310 308 310"/><path class="e" d="M432 310C445 310 445 250 458 250"/><path class="e" d="M282 70C295 70 295 310 308 310"/><path class="e" d="M582 110C520 110 520 350 458 350"/><path class="e hl" pathLength="1" d="M132 150C145 150 145 150 158 150"/><path class="e hl hl2" pathLength="1" d="M282 150C370 150 370 110 458 110"/><g class="n n-src" transform="translate(8,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-src on on0" transform="translate(8,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.payments</text><text class="t2" x="14" y="38">amount_cents</text></g><g class="n n-src" transform="translate(8,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-src" transform="translate(8,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.customers</text><text class="t2" x="14" y="38">id</text></g><g class="n n-stg" transform="translate(158,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-stg on on1" transform="translate(158,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_payments</text><text class="t2" x="14" y="38">amount</text></g><g class="n n-stg" transform="translate(158,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-stg" transform="translate(158,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-int" transform="translate(308,166)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_order_totals</text><text class="t2" x="14" y="38">items_amount</text></g><g class="n n-int" transform="translate(308,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_customer_orders</text><text class="t2" x="14" y="38">order_count</text></g><g class="n n-mrt on on2" transform="translate(458,86)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">fct_orders</text><text class="t2" x="14" y="38">balance_due</text></g><g class="n n-mrt" transform="translate(458,226)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">dim_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-mrt" transform="translate(458,326)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">rpt_revenue_monthly</text><text class="t2" x="14" y="38">revenue</text></g></svg>
+              <figcaption>One column, traced: <code>raw.payments.amount_cents</code> becomes <code>stg_payments.amount</code>, then <code>fct_orders.balance_due</code>.</figcaption>
+            </figure>
+          </div>
+
+          <div id="mode-doc" hidden>
+            <button class="back" type="button" data-back>Back</button>
+            <div id="dropzone" class="dropzone" tabindex="0">
+              <h1>Drop your dbt project folder here</h1>
+              <p>or use <b>Open project folder</b> at the top right. Pick the folder that contains <code>dbt_project.yml</code>. A <code>manifest.json</code> alone also works.</p>
+              <p id="progress" class="progress" role="status"></p>
+            </div>
+            <ul class="features">
+              <li><b>Sources and models</b> with the columns each one reads or produces</li>
+              <li><b>Column lineage</b> from raw source columns to the final models</li>
+              <li><b>Impact analysis</b> of any table, model or column</li>
+              <li><b>Better with <code>target/</code></b>: add <code>manifest.json</code> and <code>catalog.json</code> for resolved macros and real column types</li>
+            </ul>
+          </div>
+
+          <div id="mode-cmp" hidden>
+            <button class="back" type="button" data-back>Back</button>
+            <h1 class="page-title">Compare two versions</h1>
+            <div class="slots">
+              <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder of the old version, or a snapshot (.json) saved earlier.</p>
+                <label class="btn primary" for="in-before-folder">Choose folder</label><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden />
+                <label class="btn ghost" for="in-before-json">Choose snapshot</label><input id="in-before-json" type="file" accept=".json,application/json" hidden />
+                <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder here)</p></div>
+              <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder of the current version of the project.</p>
+                <label class="btn primary" for="in-after-folder">Choose folder</label><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden />
+                <label class="btn ghost" for="in-after-json">Choose snapshot</label><input id="in-after-json" type="file" accept=".json,application/json" hidden />
+                <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder here)</p></div>
+            </div>
+            <p class="center"><button class="btn primary big" id="cmp-go" type="button" disabled>Compare</button></p>
+            <p id="cmp-start-progress" class="progress center" role="status"></p>
+            <p class="k center">Each folder may contain <code>target/manifest.json</code> for more precise results.</p>
+          </div>
+        </section>
+
+        <div id="app" hidden>
+          <div class="project-bar"><h2 id="project-title"></h2><div id="project-meta" class="meta"></div><label id="name-toggle" class="k" hidden>Labels <select id="name-mode"><option value="model">Model names</option><option value="table">Table names (alias)</option></select></label></div>
+          <div id="view" class="view"></div>
+        </div>
+      </main>
     </div>
-  </header>
-
-  <main>
-    <section id="welcome" class="welcome">
-      <div id="choice" class="choice-wrap">
-        <h1>What do you want to do?</h1>
-        <div class="choices">
-          <button class="choice" id="choose-doc" type="button"><b>Document a project</b><span>Sources, models, statistics, column lineage from the sources to the final models, and impact analysis. Add <code>target/manifest.json</code> for exact results.</span></button>
-          <button class="choice" id="choose-cmp" type="button"><b>Compare two versions</b><span>Pick the previous and the new version of a project: models and columns added, removed or changed, and what may break downstream.</span></button>
-        </div>
-        <p class="privacy">100% local: files are read by your browser only. Nothing is uploaded, no AI service is called.</p>
-      </div>
-
-      <div id="mode-doc" hidden>
-        <button class="back" type="button" data-back>← Back</button>
-        <div id="dropzone" class="dropzone" tabindex="0">
-          <h1>Drop your dbt project folder here</h1>
-          <p>or use <b>Open dbt project folder</b>. The folder must contain <code>dbt_project.yml</code>, <code>models/</code> and, if you have them, <code>seeds/</code>, <code>snapshots/</code> and <code>target/manifest.json</code>. A <code>manifest.json</code> alone also works.</p>
-          <p class="privacy">100% local: files are read by your browser only.</p>
-          <p id="progress" class="progress" role="status"></p>
-        </div>
-        <ul class="features">
-          <li><b>Sources used</b> by the project, with the columns each model reads</li>
-          <li><b>Statistics</b>: models by layer and materialization, tests, documentation coverage</li>
-          <li><b>How models are linked</b>: dependencies (ref / source) and join conditions</li>
-          <li><b>Columns per model</b> with type, expression and description</li>
-          <li><b>Column lineage</b> from raw source columns up to the final models</li>
-          <li><b>Impact analysis</b>: everything downstream of a table, model or column</li>
-          <li><b>More precise with <code>target/manifest.json</code></b> (from <code>dbt docs generate</code>): macros resolved, real column types</li>
-          <li><b>Exports</b>: interactive HTML to share, Markdown, CSV, JSON</li>
-        </ul>
-      </div>
-
-      <div id="mode-cmp" hidden>
-        <button class="back" type="button" data-back>← Back</button>
-        <h1 style="text-align:center">Compare two versions</h1>
-        <div class="slots">
-          <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder of the old version, or a snapshot (.json) saved earlier.</p>
-            <label class="btn primary" for="in-before-folder">Choose folder</label><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden />
-            <label class="btn ghost" for="in-before-json">Choose snapshot</label><input id="in-before-json" type="file" accept=".json,application/json" hidden />
-            <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder here)</p></div>
-          <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder of the current version of the project.</p>
-            <label class="btn primary" for="in-after-folder">Choose folder</label><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden />
-            <label class="btn ghost" for="in-after-json">Choose snapshot</label><input id="in-after-json" type="file" accept=".json,application/json" hidden />
-            <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder here)</p></div>
-        </div>
-        <p style="text-align:center"><button class="btn primary" id="cmp-go" type="button" disabled>Compare</button></p>
-        <p id="cmp-start-progress" class="progress" role="status" style="text-align:center"></p>
-        <p class="k" style="text-align:center">Each folder may contain <code>target/manifest.json</code> for more precise results.</p>
-      </div>
-    </section>
-
-    <div id="app" hidden>
-      <div class="project-bar"><h2 id="project-title"></h2><span id="project-meta"></span><label id="name-toggle" class="k" hidden>Labels <select id="name-mode"><option value="model">Model names</option><option value="table">Table names (alias)</option></select></label></div>
-      <nav class="tabs" id="tabs" role="tablist"></nav>
-      <div id="view" class="view"></div>
-    </div>
-  </main>
+  </div>
 
   <script src="js/yaml.js"></script>
   <script src="js/sql.js"></script>
