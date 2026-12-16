@@ -69,6 +69,14 @@ The Export tab is organised in three blocks:
 
 ![Export](docs/screenshots/08-export.png)
 
+### 10. Search
+The field at the top of every page (shortcut `/` or Ctrl+K) searches the whole project at once: **models, source tables, columns, tags, descriptions and the SQL code**. Results are grouped by type with the matching text highlighted. Use the arrow keys to move, a preview on the right shows where it is and how a column is built (or the lines of code around a match), and **Open** goes to the right page: the model sheet, the column lineage or the list filtered by tag.
+
+- **Exact** (default) looks for what you typed, ignoring case and accents. **Tolerant** also accepts missing letters (`anomgaz` finds `anomalie_gaz`).
+- It works the same in the shared interactive HTML. If you unticked *Include the SQL code* when exporting, the code is not in the file and is not searched (the page says so).
+
+![Search](docs/screenshots/11-search.png)
+
 ## Share it with someone (interactive HTML)
 After loading a project, click **Share as interactive HTML** (or the *Export* tab). You get ONE `.html` file with the whole documentation inside: overview, graphs, models and columns, column lineage, impact analysis, search, exports (and the comparison if you started from one). Send it by email or Teams; the recipient double-clicks it, nothing to install, nothing uploaded. Untick "Include the SQL code" if the SQL must not be shared.
 
