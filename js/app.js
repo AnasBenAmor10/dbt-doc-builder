@@ -520,7 +520,7 @@
     if (z) z.addEventListener("change", (e) => { const en = [...e.target.files].map((x) => ({ path: x.name, file: x })); e.target.value = ""; loadBaseline(en); });
     if (f) f.addEventListener("change", (e) => { const en = [...e.target.files].map((x) => ({ path: x.webkitRelativePath || x.name, file: x })); e.target.value = ""; loadBaseline(en); });
   }
-  /* a folder of a dbt project, or a snapshot .json made by this tool -> an analysis */
+  /* a folder of a dbt project, -> an analysis */
   async function analyzeEntries(entries, say) {
     say("Reading…");
     const files = await readFiles(await expandZips(entries), true);
@@ -582,11 +582,10 @@
       ["HTML report", "A standalone page you can send to colleagues or print to PDF.", () => download(`${name}_documentation.html`, X.toHtml(result), "text/html;charset=utf-8")],
     ];
     const data = [
-      ["Snapshot for comparison (.json)", "Save this version now. Later, load it in the Compare tab to see what changed since.", () => download(`${name}_snapshot_${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify(P.serialize(result, { includeSql: !state.noSql })), "application/json")],
       ["JSON (everything)", "All the data of this analysis, for your own scripts.", () => download(`${name}_documentation.json`, X.toJson(result), "application/json")],
     ];
     const card = (it, i, key) => `<div class="panel"><b>${it[0]}</b><p>${it[1]}</p><button class="btn primary" data-${key}="${i}" type="button">Download</button></div>`;
-    const sqlOpt = canShare ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> Include the SQL code in the shared HTML and in the snapshot (untick for a lighter, less revealing file)</label></p>` : "";
+    const sqlOpt = canShare ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> Include the SQL code in the shared HTML (untick for a lighter, less revealing file)</label></p>` : "";
     v.innerHTML = `${sqlOpt}
       <h3 class="exp-h">Documentation to read or share</h3><div class="exp">${docs.map((d, i) => card(d, i, "doc")).join("")}</div>
       <h3 class="exp-h">Excel workbook (coloured, one sheet per table)</h3>

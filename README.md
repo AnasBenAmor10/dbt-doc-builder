@@ -64,7 +64,7 @@ The result lists added / removed / changed models, columns added or removed, cha
 The Export tab is organised in three blocks:
 - **Documentation to read or share**: interactive HTML, Markdown, HTML report.
 - **Excel workbook** (example: [`docs/example_shop_analytics.xlsx`](docs/example_shop_analytics.xlsx)): one `.xlsx` file with 7 sheets: *Summary* (key figures, clickable list of sheets, colour legend), *Models*, *Columns*, *Sources*, *Relationships*, *Lineage (final models)* and *Lineage (all models)*. Coloured headers, rows banded per model, colours by layer / materialization / transformation kind / freshness status, frozen header row and filters on every column.
-- **Data for later**: snapshot for comparisons, full JSON.
+- **Data for later**: full JSON.
 
 ![Export](docs/screenshots/08-export.png)
 
