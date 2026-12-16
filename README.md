@@ -6,7 +6,7 @@ Give it a dbt project folder, get the documentation:
 - **Statistics**: number of models (by layer and materialization), seeds, snapshots, tests, documentation coverage, longest chain, most impactful models
 - **How models are linked**: `ref()` / `source()` dependencies (graph) and the **join conditions** found in the SQL, plus YAML `relationships` tests
 - **Columns per model**: type, expression, transformation kind (direct, rename, expression, aggregation, window, macro...), description, tests
-- **Search**: one field at the top (shortcut `/` or Ctrl+K) searches models, source tables, columns, tags, descriptions and the SQL code, with a preview and an *Open* button. *Tolerant* mode accepts missing letters, *Exact* does not. It also works in the shared HTML file.
+- **Search**: one field at the top (shortcut `/` or Ctrl+K) searches models, source tables, columns, tags, descriptions and the SQL code, with a preview and an *Open* button. *Exact* (the default) looks for the text you typed; *Tolerant* also accepts missing letters. It also works in the shared HTML file.
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
 - **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
 - **Compare two versions** of a project (what changed, what may break)
