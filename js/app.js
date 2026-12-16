@@ -54,6 +54,7 @@
   const WANT = /\.(sql|ya?ml|csv)$/i;
   const DBT_JSON = /(^|\/)(manifest|catalog)\.json$|(^|\/)target\/sources\.json$/i;
   const inTarget = (p) => /(^|\/)target\//.test(p);
+  const expandZips = (entries) => (window.DbtDoc.unzip ? window.DbtDoc.unzip.expandZips(entries) : entries);
   async function readFiles(entries, allowSnapshot) { // entries: [{path, file}]
     const progress = $("#progress");
     const out = [];
@@ -85,8 +86,9 @@
 
   async function loadFromEntries(entries) {
     $("#progress").textContent = "Reading files…";
-    const files = await readFiles(entries);
-    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) { $("#progress").textContent = "No .sql file or manifest.json found in this folder. Select the dbt project folder (the one with dbt_project.yml)."; return; }
+    let files;
+    try { files = await readFiles(await expandZips(entries)); } catch (e) { $("#progress").textContent = "Could not read the archive: " + e.message; return; }
+    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) { $("#progress").textContent = "No .sql file or manifest.json found. Select the dbt project folder or a .zip of it (the one with dbt_project.yml)."; return; }
     load(files);
   }
 
@@ -465,9 +467,8 @@
   function compareTab(v) {
     const d = result.diff;
     const loader = VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>${d ? "Replace the previous version" : "Load the previous version"}</b>
-      <p class="k" style="margin:6px 0">Open the folder of the other version of the project (an older copy, another branch), or a <b>snapshot</b> (.json) saved earlier from the Export tab. The version loaded at the top is treated as the <b>new</b> one.</p>
-      <label class="btn primary" for="base-folder">Choose previous version folder</label><input id="base-folder" type="file" webkitdirectory directory multiple hidden />
-      <label class="btn ghost" for="base-json">Choose a snapshot (.json)</label><input id="base-json" type="file" accept=".json,application/json" hidden />
+      <p class="k" style="margin:6px 0">Open the folder of the other version of the project (an older copy, another branch), or a <b>.zip</b> of it. The version loaded at the top is treated as the <b>new</b> one.</p>
+      <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose previous version</button><span class="pick-menu" hidden><label for="base-folder">Folder</label><label for="base-zip">.zip file</label></span></span><input id="base-folder" type="file" webkitdirectory directory multiple hidden /><input id="base-zip" type="file" accept=".zip" hidden />
       <span id="cmp-progress" class="progress" role="status"></span></div>`;
     if (!d) { v.innerHTML = `<p class="k">Compare two versions of a project: which models, columns and sources were added, removed or changed, which column lineages moved, and which changes could break something downstream.</p>${loader}`; wireBaseline(); return; }
     const s = d.summary, card = (n, l) => `<div class="card"><b>${n}</b><span>${l}</span></div>`;
@@ -487,22 +488,42 @@
       ${d.models.added.length ? `<h3>Models added (${d.models.added.length})</h3><p>${d.models.added.map((m) => modelChip(m.name)).join("")}</p>` : ""}
       ${d.models.removed.length ? `<h3>Models removed (${d.models.removed.length})</h3><p>${d.models.removed.map((m) => chip(m.name, "warn")).join("")}</p>` : ""}
       ${d.models.changed.length ? `<h3>Models changed (${d.models.changed.length})</h3>${d.models.changed.map((m) => `<details class="panel" style="margin-bottom:8px"><summary><b>${esc(m.name)}</b> <span class="k">${esc(m.layer)}${m.isFinal ? " · final" : ""} · ${m.changes.map((c) => esc(c.type)).concat(m.columns.added.length ? ["+" + m.columns.added.length + " col"] : [], m.columns.removed.length ? ["-" + m.columns.removed.length + " col"] : [], m.columns.lineage.length ? [m.columns.lineage.length + " lineage"] : []).join(", ")}</span></summary>
-        ${m.changes.map((c) => `<div>${esc(c.type)}: ${esc(c.detail)}</div>`).join("")}${cols(m)}</details>`).join("")}` : ""}
+        ${m.changes.map((c) => `<div>${esc(c.type)}: ${esc(c.detail)}</div>`).join("")}${cols(m)}${m.sql ? `<p><button class="btn ghost" type="button" data-diff="${esc(m.name)}" aria-expanded="false">View details</button></p><div class="codediff-host" data-host="${esc(m.name)}" hidden></div>` : ""}</details>`).join("")}` : ""}
       ${d.sources.added.length || d.sources.removed.length || d.sources.changed.length ? `<h3>Sources</h3><ul>${d.sources.added.map((x) => `<li>added: ${chip(x.id, "src")}</li>`).join("")}${d.sources.removed.map((x) => `<li>removed: ${chip(x.id, "warn")}${x.usedBy.length ? " still used by " + x.usedBy.map(modelChip).join("") : ""}</li>`).join("")}${d.sources.changed.map((x) => `<li>${chip(x.id, "src")} columns +[${esc(x.added.join(", "))}] −[${esc(x.removed.join(", "))}]${x.note ? " · " + esc(x.note) : ""}</li>`).join("")}</ul>` : ""}
       ${d.impacted.length ? `<h3>Downstream models to re-check (${d.impacted.length})</h3><p class="k">Not changed themselves, but they read from something that changed.</p><p>${d.impacted.map(modelChip).join("")}</p>` : ""}`;
+    v.querySelectorAll("[data-diff]").forEach((b) => b.addEventListener("click", () => {
+      const host = v.querySelector(`[data-host="${CSS.escape(b.dataset.diff)}"]`), open = host.hidden;
+      if (open && !host.innerHTML) host.innerHTML = codeDiff(d.models.changed.find((m) => m.name === b.dataset.diff).sql);
+      host.hidden = !open; b.textContent = open ? "Hide details" : "View details"; b.setAttribute("aria-expanded", open);
+    }));
     $("#cmp-md").addEventListener("click", () => download(`${result.project.name}_changes.md`, DF.toMarkdown(d), "text/markdown;charset=utf-8"));
     $("#cmp-csv").addEventListener("click", () => download(`${result.project.name}_changes.csv`, csv(DF.CSV_HEADERS, DF.csvRows(d))));
     wireBaseline();
   }
+  /* old code / new code side by side: removed lines in red, added lines in green, long unchanged parts folded */
+  function codeDiff(sql) {
+    const rows = DF.lineDiff(sql.before, sql.after), CTX = 3, show = rows.map((r) => r.t !== "eq");
+    const near = rows.map((_, i) => { for (let k = Math.max(0, i - CTX); k <= Math.min(rows.length - 1, i + CTX); k++) if (show[k]) return true; return false; });
+    const cell = (c, cls) => `<td class="ln">${c ? c.n : ""}</td><td class="cd ${c ? cls : "none"}">${c ? esc(c.s) || "&nbsp;" : ""}</td>`;
+    let html = "", i = 0, add = 0, del = 0;
+    while (i < rows.length) {
+      if (!near[i]) { let j = i; while (j < rows.length && !near[j]) j++; html += `<tr class="fold"><td colspan="4">${j - i} unchanged line${j - i > 1 ? "s" : ""}</td></tr>`; i = j; continue; }
+      const r = rows[i++];
+      if (r.l && r.t !== "eq") del++; if (r.r && r.t !== "eq") add++;
+      html += `<tr>${cell(r.l, r.t === "eq" ? "" : "del")}${cell(r.r, r.t === "eq" ? "" : "add")}</tr>`;
+    }
+    return `<div class="codediff"><div class="cd-head"><span><b class="d">−${del}</b> removed <b class="a">+${add}</b> added</span></div>
+      <div class="cd-scroll"><table><colgroup><col class="c-ln"><col><col class="c-ln"><col></colgroup><thead><tr><th colspan="2">Old code</th><th colspan="2">New code</th></tr></thead><tbody>${html}</tbody></table></div></div>`;
+  }
   function wireBaseline() {
-    const f = $("#base-folder"), j = $("#base-json");
+    const f = $("#base-folder"), z = $("#base-zip");
+    if (z) z.addEventListener("change", (e) => { const en = [...e.target.files].map((x) => ({ path: x.name, file: x })); e.target.value = ""; loadBaseline(en); });
     if (f) f.addEventListener("change", (e) => { const en = [...e.target.files].map((x) => ({ path: x.webkitRelativePath || x.name, file: x })); e.target.value = ""; loadBaseline(en); });
-    if (j) j.addEventListener("change", (e) => { const en = [...e.target.files].map((x) => ({ path: x.name, file: x })); e.target.value = ""; loadBaseline(en); });
   }
   /* a folder of a dbt project, or a snapshot .json made by this tool -> an analysis */
   async function analyzeEntries(entries, say) {
     say("Reading…");
-    const files = await readFiles(entries, true);
+    const files = await readFiles(await expandZips(entries), true);
     const snap = files.find((f) => /\.json$/i.test(f.path) && !DBT_JSON.test(f.path));
     if (snap) {
       const data = JSON.parse(snap.text);
@@ -529,7 +550,7 @@
   function showChoice() { $("#app").hidden = true; document.body.classList.remove("in-app"); setMode("choice"); window.scrollTo(0, 0); }
   function setSlot(which, entries) {
     slots[which] = entries && entries.length ? entries : null;
-    const names = entries && entries.length ? (entries.length === 1 && /\.json$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${entries.length} files)`) : "Nothing chosen (you can also drop a folder here)";
+    const names = entries && entries.length ? (entries.length === 1 && /\.(json|zip)$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${entries.length} files)`) : "Nothing chosen (you can also drop a folder or .zip here)";
     $("#name-" + which).textContent = names;
     $("#slot-" + which).classList.toggle("ready", !!slots[which]);
     $("#cmp-go").disabled = !(slots.before && slots.after);
@@ -578,6 +599,20 @@
   }
 
   /* -------------------------------------------------------------- wiring */
+  /* one "choose project" button: a small menu offers a folder or a .zip, the rest is detected from the files */
+  const closePicks = (except) => document.querySelectorAll(".pick").forEach((p) => { if (p === except) return; p.querySelector(".pick-menu").hidden = true; p.querySelector("button").setAttribute("aria-expanded", "false"); });
+  document.addEventListener("click", (e) => {
+    const pk = e.target.closest(".pick"), btn = pk && e.target.closest(".pick > button");
+    closePicks(btn ? pk : null);
+    if (btn) { const m = pk.querySelector(".pick-menu"); m.hidden = !m.hidden; btn.setAttribute("aria-expanded", String(!m.hidden)); }
+    else if (pk) setTimeout(() => closePicks(), 0);
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePicks();
+    const l = e.target.closest && e.target.closest(".pick-menu label");
+    if (l && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); l.click(); }
+  });
+  document.querySelectorAll(".pick-menu label").forEach((l) => l.setAttribute("tabindex", "0"));
   $("#name-mode").addEventListener("change", (e) => { state.nameMode = e.target.value; render(); });
   $("#tabs").addEventListener("click", (e) => { const b = e.target.closest(".tab"); if (b) go(b.dataset.tab); });
   $("#folder-input").addEventListener("change", (e) => {
@@ -585,6 +620,10 @@
     setMode("doc");
     loadFromEntries(files);
     e.target.value = "";
+  });
+  $("#zip-input").addEventListener("change", (e) => {
+    const files = [...e.target.files].map((f) => ({ path: f.name, file: f }));
+    setMode("doc"); loadFromEntries(files); e.target.value = "";
   });
   const dz = $("#dropzone");
   ["dragenter", "dragover"].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add("over"); }));
@@ -605,7 +644,7 @@
   ["before", "after"].forEach((w) => {
     const fromInput = (e) => { setSlot(w, [...e.target.files].map((f) => ({ path: f.webkitRelativePath || f.name, file: f }))); e.target.value = ""; };
     $("#in-" + w + "-folder").addEventListener("change", fromInput);
-    $("#in-" + w + "-json").addEventListener("change", fromInput);
+    $("#in-" + w + "-zip").addEventListener("change", fromInput);
     const z = $("#slot-" + w);
     ["dragenter", "dragover"].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.add("over"); }));
     ["dragleave", "drop"].forEach((ev) => z.addEventListener(ev, (e) => { e.preventDefault(); z.classList.remove("over"); }));
@@ -629,7 +668,7 @@
   if (VIEWER) { // exported viewer: hide loading controls and open the embedded project
     document.querySelectorAll("[data-home]").forEach((b) => { b.style.cursor = "default"; b.title = ""; });
     const sl = $(".side-link"); if (sl) sl.hidden = true;
-    ['label[for="folder-input"]', "#btn-share"].forEach((q) => { const n = $(q); if (n) n.hidden = true; });
+    [".top-actions .pick", "#btn-share"].forEach((q) => { const n = $(q); if (n) n.hidden = true; });
     const note = document.createElement("small"); note.className = "k"; note.textContent = "Read-only interactive documentation · generated " + new Date(window.DbtDocData.meta.generatedAt).toLocaleString();
     $(".top-actions").prepend(note);
     show(P.rehydrate(window.DbtDocData));

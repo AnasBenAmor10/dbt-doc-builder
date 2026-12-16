@@ -52,7 +52,7 @@
         const used = P().impact(before, "model:" + a.name, t.col).models.map((x) => x.name).filter((x) => am.has(x));
         if (used.length) out.breaking.push({ kind: "column type changed", model: a.name, column: `${t.col} (${t.before} → ${t.after})`, usedBy: used });
       });
-      if (changes.length || cols.added.length || cols.removed.length || cols.lineage.length || cols.expression.length || cols.types.length) out.models.changed.push({ name: a.name, layer: a.layer, isFinal: a.isFinal, changes, columns: cols });
+      if (changes.length || cols.added.length || cols.removed.length || cols.lineage.length || cols.expression.length || cols.types.length) out.models.changed.push({ name: a.name, layer: a.layer, isFinal: a.isFinal, changes, columns: cols, sql: changes.some((c) => c.type === "SQL") ? { before: b.sql, after: a.sql } : null });
     });
 
     const bs = new Map(before.sources.map((s) => [s.id, s])), as = new Map(after.sources.map((s) => [s.id, s]));
@@ -131,7 +131,43 @@
     return rows;
   }
 
-  const api = { compare, toMarkdown, csvRows, CSV_HEADERS: ["type", "where", "detail"] };
+  /* line by line comparison of two texts -> rows for a side-by-side view: { t: "eq"|"del"|"add"|"chg", l: {n, s}|null, r: {n, s}|null } */
+  function lineDiff(before, after) {
+    const A = String(before || "").replace(/\r\n?/g, "\n").split("\n"), B = String(after || "").replace(/\r\n?/g, "\n").split("\n");
+    const key = (x) => x.trim().replace(/\s+/g, " ");
+    let s = 0; while (s < A.length && s < B.length && key(A[s]) === key(B[s])) s++;
+    let ea = A.length, eb = B.length; while (ea > s && eb > s && key(A[ea - 1]) === key(B[eb - 1])) { ea--; eb--; }
+    const ops = []; // [type, indexA, indexB]
+    for (let i = 0; i < s; i++) ops.push(["eq", i, i]);
+    const n = ea - s, m = eb - s;
+    if (n * m > 4e6) { for (let i = s; i < ea; i++) ops.push(["del", i, -1]); for (let j = s; j < eb; j++) ops.push(["add", -1, j]); }
+    else {
+      const L = []; for (let i = 0; i <= n; i++) L.push(new Uint32Array(m + 1));
+      for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = key(A[s + i]) === key(B[s + j]) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+      let i = 0, j = 0;
+      while (i < n && j < m) {
+        if (key(A[s + i]) === key(B[s + j])) { ops.push(["eq", s + i, s + j]); i++; j++; }
+        else if (L[i + 1][j] >= L[i][j + 1]) { ops.push(["del", s + i, -1]); i++; }
+        else { ops.push(["add", -1, s + j]); j++; }
+      }
+      while (i < n) ops.push(["del", s + i++, -1]);
+      while (j < m) ops.push(["add", -1, s + j++]);
+    }
+    for (let k = 0; k < A.length - ea; k++) ops.push(["eq", ea + k, eb + k]);
+    const rows = [];
+    for (let k = 0; k < ops.length;) {
+      if (ops[k][0] === "eq") { rows.push({ t: "eq", l: { n: ops[k][1] + 1, s: A[ops[k][1]] }, r: { n: ops[k][2] + 1, s: B[ops[k][2]] } }); k++; continue; }
+      const dels = [], adds = [];
+      while (k < ops.length && ops[k][0] !== "eq") { (ops[k][0] === "del" ? dels : adds).push(ops[k]); k++; }
+      for (let x = 0; x < Math.max(dels.length, adds.length); x++) {
+        const d = dels[x], a = adds[x];
+        rows.push({ t: d && a ? "chg" : d ? "del" : "add", l: d ? { n: d[1] + 1, s: A[d[1]] } : null, r: a ? { n: a[2] + 1, s: B[a[2]] } : null });
+      }
+    }
+    return rows;
+  }
+
+  const api = { lineDiff, compare, toMarkdown, csvRows, CSV_HEADERS: ["type", "where", "detail"] };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.DbtDoc = root.DbtDoc || {};
   root.DbtDoc.diff = api;

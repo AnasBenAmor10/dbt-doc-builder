@@ -52,7 +52,7 @@ Choose a final model and a column: the graph goes back through every intermediat
 ![Impact analysis](docs/screenshots/07-impact-analysis.png)
 
 ### 8. Compare two versions
-Choose a previous and a new folder (or a snapshot `.json` saved earlier).
+Choose a previous and a new version of the project (folder or `.zip`).
 
 ![Compare start](docs/screenshots/09-compare-start.png)
 
@@ -73,7 +73,7 @@ After loading a project, click **Share as interactive HTML** (or the *Export* ta
 
 ## Use it
 1. Open `index.html` (Chrome or Edge), or the hosted copy if you deployed it (see below).
-2. Choose **Document a project**, then **Open dbt project folder** (or drag the folder onto the page). Pick the folder that contains `dbt_project.yml`.
+2. Choose **Document a project**, then **Select folder** or **Select .zip** (or drag the folder or the `.zip` onto the page). The folder, or the archive, must contain `dbt_project.yml`. Archives are unpacked in the browser; nothing is uploaded.
 3. Browse the tabs. Click a column in *Models & columns* to trace it.
 
 Reads: `dbt_project.yml`, `models/**/*.sql`, `*.yml` (sources, models, seeds, snapshots, exposures), `seeds/*.csv` (header only), `snapshots/*.sql`. It ignores `dbt_packages/`, `logs/`, `.git/` and `target/` except the dbt artifacts below.

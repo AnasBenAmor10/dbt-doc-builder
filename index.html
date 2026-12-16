@@ -20,8 +20,9 @@
         <button class="brand brand-top" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
         <div class="top-actions">
           <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
-          <label class="btn" for="folder-input">Open project folder</label>
+          <span class="pick"><button type="button" class="btn " aria-haspopup="true" aria-expanded="false">Open project</button><span class="pick-menu" hidden><label for="folder-input">Folder</label><label for="zip-input">.zip file</label></span></span>
           <input id="folder-input" type="file" webkitdirectory directory multiple hidden />
+          <input id="zip-input" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden />
           <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme">Dark mode</button>
         </div>
       </header>
@@ -47,9 +48,9 @@
           <div id="mode-doc" hidden>
             <button class="back" type="button" data-back>Back</button>
             <div id="dropzone" class="dropzone" tabindex="0">
-              <h1>Drop your dbt project folder here</h1>
-              <p>or select it from your computer. Pick the folder that contains <code>dbt_project.yml</code>. A <code>manifest.json</code> alone also works.</p>
-              <p><label class="btn primary big" for="folder-input">Select folder</label></p>
+              <h1>Drop your dbt project here</h1>
+              <p>A folder or a <code>.zip</code> file, as you prefer. It must contain <code>dbt_project.yml</code>. A <code>manifest.json</code> alone also works.</p>
+              <p><span class="pick"><button type="button" class="btn primary big" aria-haspopup="true" aria-expanded="false">Select project</button><span class="pick-menu" hidden><label for="folder-input">Folder</label><label for="zip-input">.zip file</label></span></span></p>
               <p id="progress" class="progress" role="status"></p>
             </div>
             <ul class="features">
@@ -64,13 +65,11 @@
             <button class="back" type="button" data-back>Back</button>
             <h1 class="page-title">Compare two versions</h1>
             <div class="slots">
-              <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder of the old version, or a snapshot (.json) saved earlier.</p>
-                <label class="btn primary" for="in-before-folder">Choose folder</label><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden />
-                <label class="btn ghost" for="in-before-json">Choose snapshot</label><input id="in-before-json" type="file" accept=".json,application/json" hidden />
+              <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder or .zip of the old version of the project.</p>
+                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose project</button><span class="pick-menu" hidden><label for="in-before-folder">Folder</label><label for="in-before-zip">.zip file</label></span></span><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-before-zip" type="file" accept=".zip" hidden />
                 <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder here)</p></div>
-              <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder of the current version of the project.</p>
-                <label class="btn primary" for="in-after-folder">Choose folder</label><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden />
-                <label class="btn ghost" for="in-after-json">Choose snapshot</label><input id="in-after-json" type="file" accept=".json,application/json" hidden />
+              <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder or .zip of the current version of the project.</p>
+                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose project</button><span class="pick-menu" hidden><label for="in-after-folder">Folder</label><label for="in-after-zip">.zip file</label></span></span><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-after-zip" type="file" accept=".zip" hidden />
                 <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder here)</p></div>
             </div>
             <p class="center"><button class="btn primary big" id="cmp-go" type="button" disabled>Compare</button></p>
@@ -92,6 +91,7 @@
   <script src="js/lineage.js"></script>
   <script src="js/manifest.js"></script>
   <script src="js/project.js"></script>
+  <script src="js/unzip.js"></script>
   <script src="js/diff.js"></script>
   <script src="js/exporters.js"></script>
   <script src="js/graph.js"></script>

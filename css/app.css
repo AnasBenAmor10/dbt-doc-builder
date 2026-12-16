@@ -242,3 +242,30 @@ svg.dag .node.n-typeunk{opacity:.6}svg.dag .node.n-typeunk rect:not(.bar){stroke
 @media (max-width:900px){.cards{grid-template-columns:repeat(3,1fr)!important}}
 @media (max-width:560px){.cards{grid-template-columns:repeat(2,1fr)!important}.hero h1{font-size:34px}}
 @media print{.side,.top,.toolbar{display:none}body{background:#fff;color:#000}body.in-app .layout{display:block}}
+
+/* ---------- compare: old code / new code */
+.codediff{border:1px solid var(--line);border-radius:10px;background:var(--surface);overflow:hidden;margin:4px 0 8px}
+.cd-head{padding:8px 12px;border-bottom:1px solid var(--line);font-size:12.5px;color:var(--muted);background:var(--surface2)}
+.cd-head b.d{color:var(--red)}.cd-head b.a{color:var(--tx-mrt);margin-left:6px}
+.cd-scroll{overflow:auto;max-height:520px}
+.codediff table{width:100%;border-collapse:collapse;table-layout:fixed;font-family:var(--mono);font-size:12px}
+.codediff col.c-ln{width:44px}
+.codediff th{position:sticky;top:0;z-index:1;background:var(--surface2);text-align:left;font:600 12px var(--font);padding:6px 10px;border-bottom:1px solid var(--line)}
+.codediff th+th{border-left:1px solid var(--line)}
+.panel .codediff td{width:auto;white-space:normal;padding:1px 8px;vertical-align:top;border:0;line-height:1.55;text-align:left;font:inherit}
+.panel .codediff td.ln{width:auto;white-space:nowrap;text-align:right;color:var(--muted);user-select:none;opacity:.8;padding:1px 6px}
+.panel .codediff td.cd{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;color:var(--ink)}
+.panel .codediff td.ln+td.cd+td.ln{border-left:1px solid var(--line)}
+.panel .codediff td.cd.del{background:color-mix(in srgb,var(--red) 16%,var(--surface));box-shadow:inset 3px 0 0 var(--red)}
+.panel .codediff td.cd.add{background:color-mix(in srgb,var(--c-mrt) 18%,var(--surface));box-shadow:inset 3px 0 0 var(--c-mrt)}
+.panel .codediff td.cd.none{background:var(--surface2)}
+.panel .codediff tr.fold td{text-align:center;color:var(--muted);background:var(--surface2);font:12px var(--font);padding:4px}
+.panel .codediff table td.cd:last-child:not(:first-child){white-space:pre-wrap;text-align:left;color:var(--ink)}
+
+/* ---------- one "choose project" button with a folder / .zip menu */
+.pick{position:relative;display:inline-block}
+.pick>.btn::after{content:"";display:inline-block;width:6px;height:6px;margin:0 0 3px 9px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.pick-menu{position:absolute;z-index:30;top:calc(100% + 6px);left:0;min-width:100%;display:flex;flex-direction:column;padding:5px;background:var(--surface);border:1px solid var(--line2);border-radius:10px;box-shadow:0 10px 28px rgba(15,23,41,.18)}
+.pick-menu[hidden]{display:none}
+.pick-menu label{padding:8px 14px;border-radius:7px;cursor:pointer;white-space:nowrap;font-size:14px;color:var(--ink);text-align:left}
+.pick-menu label:hover,.pick-menu label:focus-visible{background:var(--surface2)}
