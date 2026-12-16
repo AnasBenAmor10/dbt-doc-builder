@@ -42,12 +42,12 @@ The graph of how models are linked, from sources to final models. Focus on one m
 ![Model lineage](docs/screenshots/05-model-lineage.png)
 
 ### 6. Column lineage
-Choose a final model and a column: the graph goes back through every intermediate model to the raw source columns, with the transformations met on the way. A *Data types* view shows the type at each step when it is known.
+Choose a final model and a column: the graph goes back through every intermediate model to the raw source columns, with the transformations met on the way. Under the graph, *Where this column comes from* explains it in plain language: a summary sentence, the calculation with its code when the column is computed (window function, concat, `UNION` of several queries…), and the journey of each source column step by step. A *Data types* view shows the type at each step when it is known.
 
 ![Column lineage](docs/screenshots/06-column-lineage.png)
 
 ### 7. Impact analysis
-"If this changes, what is affected?" Pick a source table or a model (and optionally one column). You get the models upstream and downstream (0 when there are none), grouped by level with a filter, the final models reached, the columns affected and the exposures downstream.
+"If this changes, what is affected?" Pick a source table or a model (and optionally one column). You get the models upstream and downstream (0 when there are none), grouped by level with a filter, the final models reached, the columns affected and the exposures downstream. For a final model, the page says plainly that nothing in the project is affected.
 
 ![Impact analysis](docs/screenshots/07-impact-analysis.png)
 
