@@ -278,7 +278,7 @@ table{border-collapse:collapse;width:100%;margin:10px 0 24px;font-size:12.5px}th
     const data = JSON.stringify(P.serialize(result, opts)).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, "");
     const inline = (code) => String(code).replace(/<\/script/gi, "<\\/script");
     return `<!doctype html>\n<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>\n<title>dbt documentation: ${esc(result.project.name)}</title>\n<style>${A.css}</style></head>\n<body>${A.body}\n<script id="dbt-data" type="application/json">${data}</script>\n` +
-      ["project", "diff", "exporters", "graph"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
+      ["project", "diff", "search", "exporters", "graph"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
       `\n<script>window.DbtDocData = JSON.parse(document.getElementById("dbt-data").textContent);</script>\n<script>${inline(A.scripts.app)}</script></body></html>`;
   }
 

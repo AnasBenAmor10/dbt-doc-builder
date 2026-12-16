@@ -18,6 +18,12 @@
     <div class="content">
       <header class="top">
         <button class="brand brand-top" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
+        <div class="gsearch" id="gsearch" role="search">
+          <input id="gs-input" type="search" placeholder="Search models, columns, code…" aria-label="Search the project" autocomplete="off" spellcheck="false" />
+          <kbd class="gs-kbd" aria-hidden="true">/</kbd>
+          <select id="gs-mode" aria-label="Matching"><option value="tolerant">Tolerant</option><option value="exact">Exact</option></select>
+          <div class="gs-panel" id="gs-panel" hidden><div class="gs-list" id="gs-list" role="listbox" aria-label="Results"></div><div class="gs-prev" id="gs-prev"></div></div>
+        </div>
         <div class="top-actions">
           <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
           <span class="pick"><button type="button" class="btn " aria-haspopup="true" aria-expanded="false">Open project</button><span class="pick-menu" hidden><label for="folder-input">Folder</label><label for="zip-input">.zip file</label></span></span>
@@ -92,6 +98,7 @@
   <script src="js/manifest.js"></script>
   <script src="js/project.js"></script>
   <script src="js/unzip.js"></script>
+  <script src="js/search.js"></script>
   <script src="js/diff.js"></script>
   <script src="js/exporters.js"></script>
   <script src="js/graph.js"></script>

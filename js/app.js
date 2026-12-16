@@ -94,7 +94,7 @@
 
   function show(res) {
     result = res;
-    lineageCache = null;
+    lineageCache = null; sIndex = null; sFlat = []; { const gi = $("#gs-input"); if (gi) { gi.value = ""; $("#gs-panel").hidden = true; } }
     const firstFinal = result.models.find((m) => m.isFinal) || result.models.find((m) => m.kind !== "seed");
     Object.assign(state, { tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", folder: "all", tag: "all", dagFocus: null, impactRel: null, impactCol: "" });
     $("#welcome").hidden = true; $("#app").hidden = false;
@@ -700,6 +700,84 @@
     v.querySelectorAll("[data-dat]").forEach((b) => b.addEventListener("click", () => data[+b.dataset.dat][2]()));
     $("#xlsx-dl").addEventListener("click", () => download(`${name}_documentation.xlsx`, X.workbook(result, allRows), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
   }
+
+
+  /* ------------------------------------------------------- global search */
+  const SR = window.DbtDoc.search;
+  let sIndex = null, sFlat = [], sSel = 0;
+  const gsIn = $("#gs-input"), gsPanel = $("#gs-panel"), gsList = $("#gs-list"), gsPrev = $("#gs-prev"), gsMode = $("#gs-mode");
+  const hl = (text, q) => {
+    const t = String(text || ""), rg = SR.ranges(t, q, gsMode.value);
+    if (!rg.length) return esc(t);
+    let out = "", at = 0;
+    rg.forEach(([a, b]) => { if (a < at) return; out += esc(t.slice(at, a)) + "<mark>" + esc(t.slice(a, b)) + "</mark>"; at = b; });
+    return out + esc(t.slice(at));
+  };
+  const TYPE_LABEL = { model: "Model", source: "Source", column: "Column", code: "Code", tag: "Tag" };
+  function gsClose() { gsPanel.hidden = true; }
+  function gsOpen(item) {
+    if (!item) return;
+    gsClose(); gsIn.blur();
+    const reset = { search: "", folder: "all", tag: "all", layer: "all" };
+    if (item.type === "model" || item.type === "code") go("models", Object.assign({ model: item.model }, reset));
+    else if (item.type === "tag") go("models", Object.assign({}, reset, { tag: item.name }));
+    else if (item.type === "column" && !item.isSource) { const m = result.modelMap.get(item.model); if (m && m.kind !== "seed") go("column", { model: item.model, column: item.name }); else go("models", Object.assign({ model: item.model }, reset)); }
+    else go("sources");
+  }
+  function gsPreview() {
+    const it = sFlat[sSel], q = gsIn.value;
+    if (!it) { gsPrev.innerHTML = ""; return; }
+    const why = { name: "name", alias: "table name", tag: "tag", description: "description", code: "code" }[it.field] || "name";
+    let body = "";
+    if (it.type === "code") body = `<pre class="gs-code">${it.snippet.map((l, i) => { const n = it.snippetFrom + i; return `<span class="${n === it.hitLine ? "hit" : ""}"><i>${n}</i>${n === it.hitLine ? hl(l, q) : esc(l)}</span>`; }).join("\n")}</pre>`;
+    else {
+      const rows = [];
+      if (it.where) rows.push(`<div><span class="k">${it.type === "column" ? "In" : "Where"}</span> ${esc(it.where)}</div>`);
+      if (it.type === "column") { if (it.dataType) rows.push(`<div><span class="k">Type</span> ${esc(it.dataType)}</div>`); if (it.kindCol) rows.push(`<div><span class="k">Built as</span> ${kindSpan(it.kindCol)}</div>`); if (it.expr && it.expr !== it.name) rows.push(`<pre class="gs-expr">${esc(String(it.expr).replace(/\s+/g, " ").trim())}</pre>`); }
+      if (it.tags && it.tags.length) rows.push(`<div>${it.tags.map((t) => chip(t)).join("")}</div>`);
+      if (it.desc) rows.push(`<p class="gs-desc">${it.field === "description" ? hl(it.desc, q) : esc(it.desc)}</p>`);
+      body = rows.join("");
+    }
+    gsPrev.innerHTML = `<div class="gs-ph"><span class="gs-ty ty-${it.type}">${TYPE_LABEL[it.type]}</span><b>${it.type === "code" ? esc(it.name) : hl(it.name, q)}</b></div><p class="k gs-why">Matched in the ${esc(why)}</p>${body}<p><button class="btn primary" type="button" id="gs-open">Open</button></p>`;
+    $("#gs-open").addEventListener("click", () => gsOpen(it));
+  }
+  function gsSelect(i, scroll) {
+    sSel = i;
+    gsList.querySelectorAll(".gs-item").forEach((b) => { const on = +b.dataset.i === i; b.classList.toggle("on", on); b.setAttribute("aria-selected", on); if (on && scroll) b.scrollIntoView({ block: "nearest" }); });
+    gsPreview();
+  }
+  function gsRender() {
+    const q = gsIn.value;
+    if (!q.trim()) { gsClose(); return; }
+    if (!sIndex) sIndex = SR.build(result);
+    const res = SR.run(sIndex, q, { mode: gsMode.value, limit: 30 });
+    sFlat = res.groups.flatMap((g) => g.items); sSel = 0;
+    let k = 0;
+    const notes = [];
+    if (!res.hasCode && q.trim().length >= 3) notes.push("The SQL code is not included in this file, so only names, columns, descriptions and tags are searched.");
+    if (res.total > res.shown) notes.push(`Showing the best ${res.shown} of ${res.total}. Type more to narrow it down.`);
+    gsList.innerHTML = res.groups.length
+      ? res.groups.map((g) => `<div class="gs-group">${g.label} <span class="k">${g.total}</span></div>${g.items.map((it) => `<button type="button" class="gs-item" role="option" data-i="${k++}"><span class="gs-ty ty-${it.type}">${TYPE_LABEL[it.type]}</span><span class="gs-name">${it.type === "code" ? esc(it.name) : hl(it.name, q)}</span><span class="gs-where">${esc(it.type === "code" ? it.where : it.where || "")}</span></button>`).join("")}`).join("") + notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")
+      : `<p class="gs-empty"><b>No result for “${esc(q.trim())}”.</b><br><span class="k">${gsMode.value === "exact" ? "Switch to Tolerant to accept missing letters, or type a shorter word." : "Try a shorter word or another spelling."}</span></p>${notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")}`;
+    gsPanel.hidden = false;
+    gsList.querySelectorAll(".gs-item").forEach((b) => { b.addEventListener("mouseenter", () => gsSelect(+b.dataset.i)); b.addEventListener("click", () => { gsSelect(+b.dataset.i); gsOpen(sFlat[+b.dataset.i]); }); });
+    gsSelect(0);
+  }
+  gsIn.addEventListener("input", gsRender);
+  gsIn.addEventListener("focus", () => { if (gsIn.value.trim()) gsRender(); });
+  gsMode.addEventListener("change", gsRender);
+  gsIn.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowDown" && sFlat.length) { e.preventDefault(); gsSelect((sSel + 1) % sFlat.length, true); }
+    else if (e.key === "ArrowUp" && sFlat.length) { e.preventDefault(); gsSelect((sSel - 1 + sFlat.length) % sFlat.length, true); }
+    else if (e.key === "Enter") { e.preventDefault(); gsOpen(sFlat[sSel]); }
+    else if (e.key === "Escape") { if (gsIn.value) gsIn.value = ""; gsClose(); gsIn.blur(); }
+  });
+  document.addEventListener("click", (e) => { if (!e.target.closest("#gsearch")) gsClose(); });
+  document.addEventListener("keydown", (e) => {
+    if (!document.body.classList.contains("in-app")) return;
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || "")) || e.target.isContentEditable;
+    if ((e.key === "/" && !typing) || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k")) { e.preventDefault(); gsIn.focus(); gsIn.select(); }
+  });
 
   /* -------------------------------------------------------------- wiring */
   /* one "choose project" button: a small menu offers a folder or a .zip, the rest is detected from the files */
