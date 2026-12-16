@@ -250,7 +250,7 @@
       if (n.kind === "seed") { analyzed.set(n.name, { columns: n.columns, starBases: [] }); return; }
       const a = lin.analyzeModel(n.parsed, ctx);
       analyzed.set(n.name, a);
-      n.columns = a.columns.map((c) => ({ name: c.name, deps: c.deps, kind: c.kind, expr: c.expr, dataType: c.dataType || "", origin: "sql", dynamic: !!c.dynamic }));
+      n.columns = a.columns.map((c) => ({ name: c.name, deps: c.deps, kind: c.kind, expr: c.expr, dataType: c.dataType || "", origin: "sql", dynamic: !!c.dynamic, inner: c.inner, branches: c.branches }));
       n.starBases = a.starBases;
       n.joins = a.joins;
       n.warnings = n.parsed.warnings.concat(a.warnings);
@@ -446,7 +446,7 @@
         const m = result.modelMap.get(rel.slice(6));
         base.label = rel.slice(6); base.tableName = (m && m.tableName) || base.label; base.type = m ? (m.kind === "seed" ? "seed" : "model") : "ext";
         const c = m && m.columns.find((x) => x.name === col);
-        if (c) { base.kind = c.kind; base.expr = c.expr; base.dataType = c.dataType; base.description = c.description; }
+        if (c) { base.kind = c.kind; base.expr = c.expr; base.dataType = c.dataType; base.description = c.description; base.inner = c.inner; base.branches = c.branches; }
         nodes.set(id, base);
         if (!m || m.kind === "seed") { leaves.push(base); return id; }
         if (stack.has(id)) return id;
@@ -509,6 +509,7 @@
             tablePath: p.slice().reverse().map((n) => `${n.tableName || n.label}.${n.col}`).join(" -> "),
             transformations: [...new Set(p.filter((n) => n.kind && n.type === "model").map((n) => n.kind))].join(", "),
             expression: c.expr,
+            steps: p.slice().reverse().map((n) => ({ table: n.label, tableName: n.tableName || n.label, col: n.col, type: n.dataType || "", kind: n.type === "model" ? n.kind || "" : "", expr: n.type === "model" ? n.expr || "" : "", inner: n.inner, branches: n.branches, nodeType: n.type, layer: n.layer || "" })),
           });
         });
       });

@@ -64,7 +64,8 @@
       const cols = first.cols.map((c, i) => {
         const deps = []; let expr = c.expr;
         results.forEach((r) => { if (r.cols[i]) deps.push(...r.cols[i].deps); });
-        return { name: c.name, deps: uniq(deps), expr: expr, kind: "union", dataType: c.dataType };
+        const branches = results.map((r) => (r.cols[i] ? { expr: r.cols[i].expr, kind: r.cols[i].kind, deps: r.cols[i].deps.map((d) => ({ rel: d.rel, col: d.col })) } : null)).filter(Boolean);
+        return { name: c.name, deps: uniq(deps), expr: expr, kind: "union", dataType: c.dataType, branches };
       });
       const starBases = []; results.forEach((r) => r.starBases.forEach((b) => { if (!starBases.includes(b)) starBases.push(b); }));
       return { cols, starBases };
@@ -133,7 +134,9 @@
         }
         let kind = ex.kind;
         if (kind === "direct" && item.alias && lc(item.alias) !== lc(ex.simple || "")) kind = "rename";
-        pushCol({ name, deps: ex.deps, expr: textOf(item.toks), kind, dataType: ex.dataType, dynamic });
+        // read through a CTE or subquery: the value is copied as is, but if the name differs from every column it comes from, it is a rename
+        if (kind === "direct" && ex.deps.length && ex.deps.every((d) => lc(d.col) !== name)) kind = "rename";
+        pushCol({ name, deps: ex.deps, expr: textOf(item.toks), kind, dataType: ex.dataType, dynamic, inner: ex.inner && ex.inner.length ? ex.inner : undefined });
       });
       return { cols, starBases };
     }
@@ -185,12 +188,14 @@
       if (entry.rel.type === "base") { const c = ctx.columnsOf(entry.rel.id); return !c || !c.cols || !!c.partial || (c.starBases && c.starBases.length > 0); }
       return (entry.rel.res.starBases && entry.rel.res.starBases.length > 0) || !!entry.rel.res.opaque;
     }
+    let innerAcc = null; // columns of inner queries (CTEs, subqueries) read by the expression being scanned: kept to explain what happens inside a model
     function depsFromEntry(entry, name) {
       if (entry.rel.type === "base") {
         ctx.noteColumn(entry.rel.id, name);
         return [{ rel: entry.rel.id, col: name }];
       }
       const c = entry.rel.res.cols.find((x) => x.name === name);
+      if (c && innerAcc && (c.branches || c.inner || c.kind !== "direct")) innerAcc.push({ name: c.name, kind: c.kind, expr: c.expr, branches: c.branches, inner: c.inner });
       if (c) return c.deps.slice();
       const bases = entry.rel.res.starBases || [];
       bases.forEach((b) => ctx.noteColumn(b, name));
@@ -247,6 +252,11 @@
     const isIdTok = (t) => t && (t.t === "id" || t.t === "qid");
 
     function scanExpr(toks, scope, env, opts) {
+      const prev = innerAcc; innerAcc = [];
+      try { const r = scanExprCore(toks, scope, env, opts); const seenI = new Set(); r.inner = innerAcc.filter((x) => { const k = x.name + "|" + x.expr; if (seenI.has(k)) return false; seenI.add(k); return true; }); return r; }
+      finally { innerAcc = prev; }
+    }
+    function scanExprCore(toks, scope, env, opts) {
       const deps = [];
       const hits0 = refHits;
       const flags = { agg: false, window: false, macro: false, subquery: false, cast: false, fn: 0, caseExpr: false };

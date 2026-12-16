@@ -245,7 +245,7 @@
     const cols = m.kind === "seed"
       ? `<table><thead><tr><th>Column</th></tr></thead><tbody>${m.columns.map((c) => `<tr><td>${esc(c.name)}</td></tr>`).join("")}</tbody></table>`
       : `<div class="tablewrap"><table><thead><tr><th>Column</th><th>Type</th><th>Transformation</th><th>Expression</th><th>Direct parents</th><th>Source columns</th><th>Tests</th><th>Description</th></tr></thead><tbody>
-        ${m.columns.map((c) => `<tr class="click" data-trace="${esc(c.name)}" title="Click to trace this column"><td><b>${esc(c.name)}</b>${c.origin !== "sql" ? ` <span class="pill">${c.origin}</span>` : ""}</td><td title="${esc(c.typeOrigin ? "type from: " + c.typeOrigin : "")}">${esc(c.dataType)}${c.typeOrigin === "inherited" ? ' <span class="k">↑</span>' : ""}</td><td>${kindSpan(c.kind)}</td>
+        ${m.columns.map((c) => `<tr class="click" data-trace="${esc(c.name)}" title="Click to trace this column"><td><b>${esc(c.name)}</b>${c.origin !== "sql" ? ` <span class="pill">${c.origin}</span>` : ""}</td><td title="${esc(c.dataType ? (c.typeOrigin ? "type from: " + c.typeOrigin : "") : "Type not provided")}">${c.dataType ? esc(c.dataType) : '<span class="k">–</span>'}${c.typeOrigin === "inherited" ? ' <span class="k">↑</span>' : ""}</td><td>${kindSpan(c.kind)}</td>
         <td><code>${esc((c.expr || "").slice(0, 140))}</code></td><td>${c.deps.map((d) => chip(depText(d), d.ambiguous ? "warn" : "")).join("") || '<span class="k">-</span>'}</td><td>${leafChips(m.name, c.name)}</td>
         <td>${(c.tests || []).map((t) => chip(t.name)).join("")}</td><td>${esc(c.description)}</td></tr>`).join("")}</tbody></table></div>`;
     return `<h3 style="margin-top:0">${esc(m.name)} <span class="pill">${esc(m.kind)}</span>${m.layer !== m.kind + "s" ? ` <span class="pill">${esc(m.layer)}</span>` : ""}${m.materialization !== m.kind ? ` <span class="pill">${esc(m.materialization)}</span>` : ""}${m.incremental ? ` <span class="pill" title="incremental_strategy">${esc(m.incremental.effective || "default strategy")}${m.incremental.isDefault && m.incremental.effective ? " (default)" : ""}</span>` : ""}${m.isFinal ? ' <span class="pill" style="color:var(--green)">final</span>' : ""}</h3>
@@ -324,6 +324,106 @@
   }
 
   /* ------------------------------------------------------ column lineage */
+  /* "Paths from the sources": one route per source column, drawn as steps (table, column, type) joined by arrows that name the transformation */
+  /* "Where this column comes from": a plain-language summary, the computation if there is one, then the journey of each source column step by step */
+  const KIND_LABEL = { window: "Window function", expression: "Expression", macro: "dbt macro", aggregation: "Aggregation", cast: "Cast", union: "Union of several queries", constant: "Constant value", subquery: "Subquery", unknown: "Computation not analysed" };
+  const KIND_VERB = { direct: "Copied as is", rename: "Renamed", aggregation: "Aggregated", window: "Window function", expression: "Computed", macro: "Computed by a dbt macro", cast: "Converted (cast)", union: "Combined from several queries", constant: "Set to a fixed value", subquery: "Computed in a subquery", unknown: "Transformed" };
+  const PLAIN = /^(direct|rename)$/;
+  const cap = (t) => String(t || "").charAt(0).toUpperCase() + String(t || "").slice(1);
+  const oneLine = (t) => esc(String(t || "").replace(/\s+/g, " ").trim());
+  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+
+  const depLabel = (d) => `${String(d.rel).replace(/^(source|model|seed):/, "")}.${d.col}`;
+  /* what happens inside a model before the column leaves it: alternatives of a UNION, or an inner calculation, each with the columns it reads */
+  function innerHtml(inner) {
+    if (!inner || !inner.length) return "";
+    const used = (deps) => { const l = [...new Set(deps.map(depLabel))]; return l.length ? `<div class="br-uses"><span class="k">reads</span> ${l.map((x) => chip(x, "src")).join("")}</div>` : `<div class="br-uses k">reads no column</div>`; };
+    return inner.map((c) => c.branches && c.branches.length > 1
+      ? `<div class="jn-inner"><p class="k">This step reads <code>${esc(c.name)}</code>, built inside the model from <b>${c.branches.length} alternative queries</b> (UNION): each row comes from one of them.</p><ol class="branches">${c.branches.map((b) => `<li><pre class="jn-code">${oneLine(b.expr)}</pre>${used(b.deps || [])}</li>`).join("")}</ol></div>`
+      : `<div class="jn-inner"><p class="k">This step reads <code>${esc(c.name)}</code>, calculated inside the model as:</p><pre class="jn-code">${oneLine(c.expr)}</pre></div>`).join("");
+  }
+  function stepLi(x, prevCol, showType) {
+    const isSrc = x.nodeType === "source", m = isSrc ? null : result.modelMap.get(x.table);
+    const cls = isSrc ? "lay-source" : layCls(m).trim();
+    const layer = isSrc ? "Source table" : m ? cap(m.layer) + (m.isFinal ? " (final)" : "") : "";
+    const kind = x.kind || "direct";
+    let what = "";
+    if (x.nodeType === "model") {
+      what = kind === "rename" ? `<span class="kbadge kind-rename">Renamed</span> ${prevCol ? `<span class="k">from</span> <code>${esc(prevCol)}</code> ` : ""}<span class="k">to</span> <code>${esc(x.col)}</code>`
+        : `<span class="kbadge kind-${esc(kind)}">${esc(KIND_VERB[kind] || kind)}</span>`;
+      if (!PLAIN.test(kind) && x.expr) what += `<pre class="jn-code">${oneLine(x.expr)}</pre>`;
+    }
+    const col = m && m.columns.find((c) => c.name === x.col), desc = col && col.description && !/\{\{|\{%/.test(col.description) ? `<p class="jn-desc">${esc(col.description)}</p>` : "";
+    const type = showType ? (x.type ? `<span class="st-type">${esc(x.type)}</span>` : `<span class="st-type na" title="Type not provided: no cast, no declared data_type, and not in catalog.json">type n/a</span>`) : "";
+    return `<li class="jn ${cls}"><div class="jn-head"><span class="jn-tab">${esc(tableMode() ? x.tableName : x.table)}</span><b class="jn-col">${esc(x.col)}</b>${type}<span class="jn-layer">${esc(layer)}</span></div>${what ? `<div class="jn-what">${what}</div>` : ""}${innerHtml(x.inner)}${desc}</li>`;
+  }
+  function journeyOf(r) {
+    const showType = r.steps.some((x) => x.type);
+    return `<ol class="journey">${r.steps.map((x, k) => stepLi(x, k ? r.steps[k - 1].col : null, showType)).join("")}</ol>`;
+  }
+  /* all the source columns together, grouped by table, as the first point of the chain */
+  function inputsLi(real, showType) {
+    const by = new Map();
+    real.forEach((r) => { const x = r.steps[0], t = tableMode() ? x.tableName : x.table; if (!by.has(t)) by.set(t, new Set()); by.get(t).add(x.col); });
+    const n = real.length;
+    return `<li class="jn lay-source"><div class="jn-head"><b class="jn-col">${n === 1 ? "Source column" : `${n} source columns`}</b><span class="jn-layer">Source table${by.size > 1 ? "s" : ""}</span></div><div class="jn-inputs">${[...by].map(([t, cols]) => `<div><span class="jn-tab">${esc(t)}</span> ${[...cols].map((c) => chip(c, "src")).join("")}</div>`).join("")}</div></li>`;
+  }
+  function chainHtml(real) {
+    const showType = real.some((r) => r.steps.some((x) => x.type));
+    const base = real[0].steps.slice(1), multi = new Set(real.map((r) => r.sourceTable + "." + r.sourceColumn)).size > 1;
+    const first = real.length === 1 ? stepLi(real[0].steps[0], null, showType) : inputsLi(real, showType);
+    return `<ol class="journey">${first}${base.map((x, k) => stepLi(x, k === 0 && multi ? null : real[0].steps[k].col, showType)).join("")}</ol>`;
+  }
+
+  function routesHtml(rows) {
+    const first = rows[0], target = `${first.model}.${first.column}`;
+    const real = rows.filter((r) => r.steps && r.steps.length);
+    // the steps where the value is really computed (not just copied or renamed)
+    const comps = [], seen = new Set();
+    real.forEach((r) => r.steps.forEach((x, k) => {
+      if (x.nodeType !== "model" || !x.kind || PLAIN.test(x.kind)) return;
+      const key = [x.table, x.col, x.kind, x.expr].join("|"), dist = r.steps.length - 1 - k; // steps from the target column
+      if (!seen.has(key)) { seen.add(key); comps.push(Object.assign({ dist }, x)); }
+      else { const c = comps.find((y) => [y.table, y.col, y.kind, y.expr].join("|") === key); if (dist < c.dist) c.dist = dist; }
+    }));
+    comps.sort((a, b) => a.dist - b.dist); // the computation closest to the target first: it defines the column
+    if (!real.length && first.transformations && !PLAIN.test(first.transformations)) comps.push({ dist: 0, table: first.model, tableName: first.model, col: first.column, kind: first.transformations, expr: first.expression });
+    const head = `<h3>Where <code>${esc(target)}</code> comes from</h3>`;
+    if (!comps.length && !real.length) return `${head}<div class="panel calc-none"><b>No source column could be traced for <code>${esc(target)}</code>.</b><p class="k" style="margin:6px 0 0">${first.expression ? `Its definition is <code>${oneLine(first.expression)}</code>. ` : ""}It may come from a table that is not in this project, an unresolved macro or a <code>select *</code> on an unknown table.</p></div>`;
+
+    const lbl = (r) => `${tableMode() ? r.sourceTableName : r.sourceTable}.${r.sourceColumn}`;
+    const srcs = [...new Set(real.filter((r) => r.sourceTable).map(lbl))];
+    const crossed = new Set(); real.forEach((r) => r.steps.forEach((x) => { if (x.nodeType === "model" && x.table !== first.model) crossed.add(x.table); }));
+    const renames = Math.max(0, ...real.map((r) => r.steps.filter((x, k) => k > 0 && x.kind === "rename").length));
+    const via = crossed.size ? ` after passing through ${plural(crossed.size, "model")}` : "";
+    const sig = (r) => r.steps.slice(1).map((x) => [x.table, x.col, x.kind, x.expr].join("|")).join(">");
+    const shared = real.length > 0 && real.every((r) => sig(r) === sig(real[0]));
+    const chainWords = (r) => r.steps.slice(1).map((x) => { const b = x.inner && x.inner.find((c) => c.branches && c.branches.length > 1); return `<b>${esc(tableMode() ? x.tableName : x.table)}</b> (${b ? `a union of ${b.branches.length} queries` : esc((x.kind === "rename" ? "renamed" : !x.kind || x.kind === "direct" ? "copied" : (KIND_VERB[x.kind] || x.kind).toLowerCase()))})`; }).join(" → ");
+    let lead;
+    if (comps.length && !srcs.length) lead = `<b>${esc(first.column)}</b> is generated in <b>${esc(comps[0].tableName || comps[0].table)}</b> (${esc((KIND_LABEL[comps[0].kind] || comps[0].kind).toLowerCase())}). It does not copy any source column.`;
+    else if (comps.length) lead = `<b>${esc(first.column)}</b> is computed in <b>${esc(tableMode() ? comps[0].tableName : comps[0].table)}</b> (${esc((KIND_LABEL[comps[0].kind] || comps[0].kind).toLowerCase())}) from ${plural(srcs.length, "source column")}${via}.`;
+    else if (srcs.length === 1) lead = `<b>${esc(first.column)}</b> is a copy of <code>${esc(srcs[0])}</code>${renames ? `, renamed ${plural(renames, "time")}` : ", with the same name"}${via}. No calculation is applied.`;
+    else lead = `<b>${esc(first.column)}</b> is a copy of ${plural(srcs.length, "source column")} (no calculation is applied)${via}.`;
+
+    if (shared && (comps.length || real[0].steps.length > 2)) lead = `<b>${esc(first.column)}</b> starts from ${plural(srcs.length, "source column")} and goes through ${plural(real[0].steps.length - 1, "model")}: ${chainWords(real[0])}.`;
+    if (shared) return `${head}<p class="lead">${lead}</p><p class="k route-help">Read from top to bottom. Each step says what the model does to the column, with the code.</p>${chainHtml(real)}`;
+    let calc = "";
+    if (comps.length) {
+      const stepHtml = (x) => `<div class="calc-step"><div class="calc-top"><span class="kbadge kind-${esc(x.kind)}">${esc(KIND_LABEL[x.kind] || x.kind)}</span><span class="k">in <b>${esc(tableMode() ? x.tableName : x.table)}</b>, column <b>${esc(x.col)}</b></span></div>${x.expr ? `<pre class="calc-code">${oneLine(x.expr)}</pre>` : ""}</div>`;
+      const earlier = comps.slice(1);
+      const inputs = srcs.length ? `<div class="calc-in"><b>Source columns it uses (${srcs.length})</b><div>${srcs.slice(0, 12).map((l) => chip(l, "src")).join("")}${srcs.length > 12 ? `<span class="k">+ ${srcs.length - 12} more</span>` : ""}</div></div>` : "";
+      calc = `<div class="panel calc"><b>How it is calculated</b>${stepHtml(comps[0])}${inputs}</div>`;
+    }
+    const short = (r) => [...new Set(r.steps.slice(1).map((x) => (x.kind === "rename" ? "renamed" : !x.kind || x.kind === "direct" ? "copied" : (KIND_VERB[x.kind] || x.kind).toLowerCase())))].join(", ");
+    // the source columns are inputs of the calculation, they do not "become" the result: each journey stops at the input of the calculation
+    const cmp = comps[0], isCmp = (x) => cmp && x.table === cmp.table && x.col === cmp.col;
+    const upTo = (r) => { const i = r.steps.findIndex(isCmp); return i > 0 ? r.steps.slice(0, i) : r.steps; };
+    const tails = [...new Set(real.map((r) => { const i = r.steps.findIndex(isCmp); return i >= 0 ? r.steps.slice(i + 1).map((x) => `<b>${esc(tableMode() ? x.tableName : x.table)}</b>`).join(" → ") : ""; }))].filter(Boolean);
+    if (calc && tails.length === 1) calc = calc.replace(/<\/div>$/, `<p class="calc-tail k">After the calculation, the column is passed on through ${tails[0]}.</p></div>`);
+    const journeys = real.length ? `<h4 class="jn-title">How each source column reaches the calculation (${real.length})</h4><p class="k route-help">A source column is one of the inputs of the calculation above, it does not become the result by itself. Open one to see how it is prepared before it is used.</p>
+      ${real.map((r) => { const up = upTo(r), input = up[up.length - 1], pre = up.length - 1; return `<details class="jrn" ${real.length <= 3 ? "open" : ""}><summary>${chip(lbl(r), "src")}<span class="k">${pre ? "is prepared as" : "is read directly as"}</span> <b>${esc(input.col)}</b><span class="k">in the calculation</span>${pre ? `<span class="k jrn-short">${plural(pre, "step")}: ${esc(short({ steps: up }))}</span>` : ""}</summary>${journeyOf({ steps: up })}</details>`; }).join("")}` : "";
+    return `${head}<p class="lead">${lead}</p>${calc}${journeys}`;
+  }
   function column(v) {
     const real = result.models.filter((m) => m.kind !== "seed");
     const ordered = real.filter((m) => m.isFinal).concat(real.filter((m) => !m.isFinal));
@@ -356,7 +456,7 @@
     G.render($("#c-box"), nodes, t.edges, { selected: t.root, width: 210 });
 
     const rows = P.lineageRows({ ...result, models: [m] }, false).filter((r) => r.column === state.column);
-    $("#c-paths").innerHTML = rows.length ? `<h3>Paths from the sources</h3><div class="tablewrap"><table><thead><tr><th>Source column</th><th>Path (source → … → model.column)</th><th>Types along the path</th><th>Transformations on the way</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${r.sourceTable ? chip(`${tableMode() ? r.sourceTableName : r.sourceTable}.${r.sourceColumn}`, "src") : "-"}</td><td><code>${esc(tableMode() ? r.tablePath : r.path)}</code></td><td><code>${esc((r.types || "").replace(/->/g, "→"))}</code></td><td>${esc(r.transformations)}</td></tr>`).join("")}</tbody></table></div>` : "";
+    $("#c-paths").innerHTML = rows.length ? routesHtml(rows) : "";
   }
 
   /* ------------------------------------------------- sources -> finals */
@@ -427,6 +527,9 @@
     const cols = impactColumns(state.impactRel);
     const res = P.impact(result, state.impactRel, state.impactCol);
     const isModel = state.impactRel.startsWith("model:");
+    const tgtModel = isModel ? result.modelMap.get(state.impactRel.slice(6)) : null;
+    const isFinalTarget = !!(tgtModel && tgtModel.isFinal && !res.models.length);
+    const tgtExposures = isFinalTarget ? (result.exposures || []).filter((e) => e.dependsOn.includes(tgtModel.name)).map((e) => e.name) : [];
     const upRes = isModel ? P.upstream(result, state.impactRel, state.impactCol) : null;
     const lv = state.lvl || (state.lvl = { down: "all", up: "all" });
     const pass = (dir, x) => lv[dir] === "all" || x.hops === +lv[dir];
@@ -449,7 +552,8 @@
         <button class="btn ghost" id="i-csv" type="button">Download CSV</button></div>
       <div class="cards">${upRes ? card(upRes.items.filter((x) => x.type !== "source").length, "models upstream") + card(upRes.items.filter((x) => x.type === "source").length, "source tables upstream") : ""}${card(res.models.length, state.impactCol ? "models downstream using this column" : "models downstream")}${card(res.finals.length, "final models affected")}${card(res.columnCount, "columns affected downstream")}${card(res.exposures.length, "exposures downstream")}</div>
       <h2>Downstream (${res.models.length}): what is affected if it changes</h2>
-      <div id="i-down">
+      ${isFinalTarget ? `<div class="panel final-note"><b>Final model: nothing in this project is affected.</b><p>No model comes after <b>${esc(tgtModel.name)}</b>, so changing it${state.impactCol ? " (or its column <b>" + esc(state.impactCol) + "</b>)" : ""} does not break or change any other model. Only what reads it outside the project can be affected${tgtExposures.length ? ", here the declared exposures:" : ", and no exposure (dashboard, app, extract) is declared for it."}</p>${tgtExposures.length ? `<p>${tgtExposures.map((n) => chip(n, "warn")).join("")}</p>` : ""}</div>` : ""}
+      <div id="i-down"${isFinalTarget ? " hidden" : ""}>
       ${levelBar("down", res.models)}
       ${finalsBlock(res, downItems.filter((m) => m.isFinal))}
       ${downItems.length ? `<div class="tablewrap"><table><thead><tr><th>Model</th><th>Level</th><th>Layer</th><th>Affected columns</th></tr></thead><tbody>
