@@ -77,6 +77,16 @@ The field at the top of every page (shortcut `/` or Ctrl+K) searches the whole p
 
 ![Search](docs/screenshots/11-search.png)
 
+### 11. Language (English / French)
+The **EN / FR** buttons at the top right switch the whole interface between English (default) and French. The choice is remembered in the browser for the next visit. Everything runs locally: no text is sent to a translation service.
+
+The exports follow the chosen language: Markdown, HTML report, Excel workbook (sheet names, titles, column names), CSV files and the comparison report. CSV and Excel column names stay in `snake_case` (in French without accents, for example `table_source`) so scripts can still read them. A few things stay as they are on purpose:
+- model, source, column and table names, and dbt terms (`ref`, `source`, `seed`, `manifest`, materializations, layer names such as staging or marts);
+- the JSON export, which is a data format for scripts: its keys and values stay in English;
+- the short transformation codes in the exported lineage cells (`direct`, `rename`, `aggregation`...), so filters and scripts keep working.
+
+The shared interactive HTML opens in the language that was active when it was exported; the reader can switch it.
+
 ## Share it with someone (interactive HTML)
 After loading a project, click **Share as interactive HTML** (or the *Export* tab). You get ONE `.html` file with the whole documentation inside: overview, graphs, models and columns, column lineage, impact analysis, search, exports (and the comparison if you started from one). Send it by email or Teams; the recipient double-clicks it, nothing to install, nothing uploaded. Untick "Include the SQL code" if the SQL must not be shared.
 
@@ -109,10 +119,10 @@ Good to know:
 - Anything it could not understand is listed under *Things to review* (Overview tab) and in each model, so you know where to double-check.
 
 ## Files
-- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph)
+- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph), `js/i18n.js` (English / French texts)
 - `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js` (run each with `node tests/<file>.js`)
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js` (run each with `node tests/<file>.js`)
 - `docs/screenshots/` the images used in this README
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
 - `tools/serve.js` optional local server (`node tools/serve.js`, then http://localhost:4000)

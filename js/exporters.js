@@ -2,12 +2,14 @@
 (function (root) {
   "use strict";
   const P = (root.DbtDoc && root.DbtDoc.project) || require("./project.js");
+  const I = (root.DbtDoc && root.DbtDoc.i18n) || require("./i18n.js");
+  const tr = (s, v) => I.t(s, v); // exports follow the language chosen in the interface (English by default)
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const md = (s) => String(s == null ? "" : s).replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
   const csvCell = (v, sep) => { const s = String(v == null ? "" : v); return s.includes(sep || ",") || /["\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const snake = (h) => String(h).replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase(); // every CSV uses the same column naming: snake_case
-  const toCsv = (headers, rows, opts) => { const sep = (opts && opts.sep) || ","; return [headers.map((h) => csvCell(snake(h), sep)).join(sep)].concat(rows.map((r) => headers.map((h) => csvCell(r[h], sep)).join(sep))).join("\r\n"); };
+  const toCsv = (headers, rows, opts) => { const sep = (opts && opts.sep) || ","; return [headers.map((h) => csvCell(I.header(snake(h)), sep)).join(sep)].concat(rows.map((r) => headers.map((h) => csvCell(r[h], sep)).join(sep))).join("\r\n"); };
 
   /* ---- minimal ZIP writer (no compression), so the browser needs no library */
   const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
@@ -44,7 +46,7 @@
   const MAT_COLORS = { table: "blue", view: "teal", incremental: "green", ephemeral: "gray", snapshot: "orange", seed: "gray" };
   const KIND_RULES = [["ambiguous", "red"], ["unknown", "red"], ["aggregation", "purple"], ["window", "indigo"], ["macro", "pink"], ["union", "orange"], ["subquery", "orange"], ["cast", "amber"], ["expression", "amber"], ["rename", "teal"], ["direct", "green"], ["constant", "gray"]];
   const kindColor = (v) => { const s = String(v || "").toLowerCase(); const hit = KIND_RULES.find((x) => s.includes(x[0])); return hit ? pal(hit[1]) : null; };
-  const yesNo = (v) => (/^(yes|true)$/i.test(v) ? pal("green") : /^(no|false)$/i.test(v) ? pal("red") : null);
+  const yesNo = (v) => (/^(yes|true|oui)$/i.test(v) ? pal("green") : /^(no|false|non)$/i.test(v) ? pal("red") : null);
   const statusColor = (v) => ({ pass: pal("green"), warn: pal("amber"), error: pal("red") }[String(v || "").toLowerCase()] || null);
   const count0 = (v) => (v === 0 ? { fc: "9CA3AF", al: "center" } : { al: "center", b: true });
 
@@ -103,7 +105,7 @@
     const out = [], blank = (n, s) => Array.from({ length: n }, () => ({ v: "", s }));
     out.push([{ v: def.title, s: { b: true, sz: 15, fc: "FFFFFF", fill: def.head, va: "center", bd: false } }].concat(blank(nCols - 1, { fill: def.head, bd: false })));
     out.push([{ v: def.about, s: { i: true, fc: "4B5563", fill: "F9FAFB", va: "center", bd: false, wrap: true } }].concat(blank(nCols - 1, { fill: "F9FAFB", bd: false })));
-    out.push(def.headers.map((h) => ({ v: h.label || snake(h.key), s: HDR })));
+    out.push(def.headers.map((h) => ({ v: h.label || I.header(snake(h.key)), s: HDR })));
     let band = 0, prev;
     def.rows.forEach((r) => {
       const g = def.group ? r[def.group] : null; if (def.group && g !== prev) { band ^= 1; prev = g; } else if (!def.group) band ^= 1;
@@ -122,55 +124,55 @@
     const H = (key, w, extra) => Object.assign({ key, w }, extra || {});
     const cat = result.models.length ? null : null; void cat;
     const modelsDef = {
-      name: "Models", tab: "2563EB", head: NAVY, title: "Models", about: "One line per model. Colours: layer, materialization, final models. Use the filters on the header row.", group: null,
+      name: tr("Models"), tab: "2563EB", head: NAVY, title: tr("Models"), about: tr("One line per model. Colours: layer, materialization, final models. Use the filters on the header row."), group: null,
       headers: [H("model", 30, { color: () => ({ b: true }) }), H("layer", 14, { color: layerColor }), H("type", 11), H("materialization", 15, { color: (v) => pal(MAT_COLORS[String(v).toLowerCase()]) }), H("incremental_strategy", 20), H("unique_key", 18), H("table_name", 28), H("tags", 18),
         H("columns", 9, { center: true }), H("upstream_count", 11, { center: true, color: count0 }), H("downstream_count", 11, { center: true, color: count0 }), H("all_upstream_models", 12, { center: true, color: count0 }), H("all_downstream_models", 12, { center: true, color: count0 }),
-        H("is_final", 9, { center: true, color: (v) => (v === "yes" ? pal("green") : { fc: "9CA3AF", al: "center" }) }), H("depth", 8, { center: true }), H("upstream_models", 40, { wrap: true }), H("upstream_sources", 36, { wrap: true }), H("downstream_models", 40, { wrap: true }), H("path", 40), H("description", 60, { wrap: true })],
+        H("is_final", 9, { center: true, color: (v) => (v === tr("yes") ? pal("green") : { fc: "9CA3AF", al: "center" }) }), H("depth", 8, { center: true }), H("upstream_models", 40, { wrap: true }), H("upstream_sources", 36, { wrap: true }), H("downstream_models", 40, { wrap: true }), H("path", 40), H("description", 60, { wrap: true })],
       rows: modelRows(result),
     };
     const columnsDef = {
-      name: "Columns", tab: "2563EB", head: NAVY, title: "Columns", about: "Every column of every model. Rows are banded per model. Colours: layer and transformation kind.", group: "model",
+      name: tr("Columns"), tab: "2563EB", head: NAVY, title: tr("Columns"), about: tr("Every column of every model. Rows are banded per model. Colours: layer and transformation kind."), group: "model",
       headers: [H("model", 30, { color: () => ({ b: true }) }), H("layer", 14, { color: layerColor }), H("column", 28), H("data_type", 14), H("transformation", 15, { color: kindColor }), H("origin", 12), H("description", 50, { wrap: true }), H("expression", 55, { wrap: true }), H("direct_parents", 45, { wrap: true }), H("source_columns", 45, { wrap: true }), H("tests", 22)],
       rows: columnRows(result),
     };
     const sourcesDef = {
-      name: "Sources", tab: "EA580C", head: "9A3412", title: "Sources", about: "Source tables read by the project, who uses them, freshness and tags. Green = declared in YAML, red = used but not declared.", group: "source",
+      name: tr("Sources"), tab: "EA580C", head: "9A3412", title: tr("Sources"), about: tr("Source tables read by the project, who uses them, freshness and tags. Green = declared in YAML, red = used but not declared."), group: "source",
       headers: [H("source", 20, { color: () => ({ b: true }) }), H("table", 26, { color: () => ({ b: true }) }), H("database", 16), H("schema", 16), H("declared", 10, { center: true, color: yesNo }), H("used_by", 40, { wrap: true }), H("columns_used", 50, { wrap: true }), H("tags", 16),
         H("freshness_warn_after", 14), H("freshness_error_after", 14), H("loaded_at_field", 16), H("last_freshness_status", 14, { center: true, color: statusColor }), H("last_loaded_at", 22), H("description", 50, { wrap: true })],
       rows: sourceRows(result),
     };
     const relDef = {
-      name: "Relationships", tab: "7C3AED", head: "5B21B6", title: "Relationships", about: "Joins found in the SQL and relationship tests.", group: "model",
+      name: tr("Relationships"), tab: "7C3AED", head: "5B21B6", title: tr("Relationships"), about: tr("Joins found in the SQL and relationship tests."), group: "model",
       headers: REL_HEADERS.map((k) => H(k, k === "condition" ? 55 : k === "model" ? 30 : 22, { wrap: k === "condition", color: k === "model" ? () => ({ b: true }) : k === "kind" ? (v) => (/test/i.test(v) ? pal("indigo") : pal("purple")) : null })),
       rows: relationshipRows(result),
     };
     const linHeaders = [H("model", 30, { color: () => ({ b: true }) }), H("column", 26), H("source_table", 28, { color: () => pal("orange") }), H("source_column", 24), H("path", 70, { wrap: true }), H("table_path", 50, { wrap: true }), H("types", 26), H("transformations", 24, { color: kindColor }), H("expression", 50, { wrap: true })];
     const linRows = (rows) => rows.map((r) => ({ model: r.model, column: r.column, source_table: r.sourceTable, source_column: r.sourceColumn, path: r.path, table_path: r.tablePath === r.path ? "" : r.tablePath, types: /^[?\s>-]*$/.test(r.types || "") ? "" : r.types, transformations: r.transformations, expression: r.expression }));
-    const lin1 = { name: "Lineage (final models)", tab: "059669", head: GREEN, title: "Column lineage: final models", about: "Each column of a final model back to the raw source column it comes from, with the full path. Rows are banded per model.", group: "model", headers: linHeaders, rows: linRows(P.lineageRows(result, true)) };
-    const lin2 = { name: "Lineage (all models)", tab: "059669", head: GREEN, title: "Column lineage: all models", about: "Same, for every model of the project.", group: "model", headers: linHeaders, rows: linRows(allLineageRows()) };
+    const lin1 = { name: tr("Lineage (final models)"), tab: "059669", head: GREEN, title: tr("Column lineage: final models"), about: tr("Each column of a final model back to the raw source column it comes from, with the full path. Rows are banded per model."), group: "model", headers: linHeaders, rows: linRows(P.lineageRows(result, true)) };
+    const lin2 = { name: tr("Lineage (all models)"), tab: "059669", head: GREEN, title: tr("Column lineage: all models"), about: tr("Same, for every model of the project."), group: "model", headers: linHeaders, rows: linRows(allLineageRows()) };
     const defs = [modelsDef, columnsDef, sourcesDef, relDef, lin1, lin2];
     const data = defs.map(tableSheet);
 
     // summary sheet
-    const st = result.stats, T = { b: true, sz: 18, fc: "FFFFFF", fill: SLATE, va: "center", bd: false }, Fill = { fill: SLATE, bd: false };
+    const st = result.stats, TITLE = { b: true, sz: 18, fc: "FFFFFF", fill: SLATE, va: "center", bd: false }, Fill = { fill: SLATE, bd: false };
     const lab = { b: true, fill: "F3F4F6" }, num = { b: true, sz: 12, al: "center", fc: "1E3A8A" };
     const sumRows = [
-      [{ v: result.project.name, s: T }, { v: "", s: Fill }, { v: "", s: Fill }, { v: "", s: Fill }],
-      [{ v: `dbt documentation · generated ${new Date().toISOString().slice(0, 10)} by dbt Documentation Builder`, s: { i: true, fc: "4B5563", fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }],
+      [{ v: result.project.name, s: TITLE }, { v: "", s: Fill }, { v: "", s: Fill }, { v: "", s: Fill }],
+      [{ v: tr("dbt documentation · generated {date} by dbt Documentation Builder", { date: new Date().toISOString().slice(0, 10) }), s: { i: true, fc: "4B5563", fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }, { v: "", s: { fill: "F9FAFB", bd: false } }],
       [{ v: "", s: { bd: false } }],
-      [{ v: "Key figures", s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }],
+      [{ v: tr("Key figures"), s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }],
     ];
     [["Models", st.models], ["Seeds", st.seeds], ["Snapshots", st.snapshots], ["Source tables", st.sourceTables], ["Columns", st.columns], ["Final models", st.finalModels], ["Tests", st.tests], ["Longest chain (models)", st.maxDepth]]
-      .forEach(([k, v]) => sumRows.push([{ v: k, s: lab }, { v: v == null ? 0 : v, s: num }]));
+      .forEach(([k, v]) => sumRows.push([{ v: tr(k), s: lab }, { v: v == null ? 0 : v, s: num }]));
     sumRows.push([{ v: "", s: { bd: false } }]);
-    sumRows.push([{ v: "Sheets in this workbook", s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "Rows", s: { b: true, fc: "FFFFFF", fill: NAVY, al: "center", bd: false } }, { v: "What it contains", s: { b: true, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }]);
+    sumRows.push([{ v: tr("Sheets in this workbook"), s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: tr("Rows"), s: { b: true, fc: "FFFFFF", fill: NAVY, al: "center", bd: false } }, { v: tr("What it contains"), s: { b: true, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }]);
     defs.forEach((d, i) => { const tabc = data[i].tab; sumRows.push([{ v: d.name, link: `'${d.name}'!A1`, s: { b: true, fc: "FFFFFF", fill: tabc, va: "center" } }, { v: d.rows.length, s: { al: "center", b: true } }, { v: d.about, s: { wrap: true, fc: "374151" } }, { v: "", s: {} }]); });
     sumRows.push([{ v: "", s: { bd: false } }]);
-    sumRows.push([{ v: "Colour legend", s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }]);
-    const leg = (name, text, d) => sumRows.push([{ v: name, s: Object.assign({}, d, { al: "center" }) }, { v: "", s: {} }, { v: text, s: { wrap: true, fc: "374151" } }, { v: "", s: {} }]);
+    sumRows.push([{ v: tr("Colour legend"), s: { b: true, sz: 12, fc: "FFFFFF", fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }, { v: "", s: { fill: NAVY, bd: false } }]);
+    const leg = (name, text, d) => sumRows.push([{ v: name, s: Object.assign({}, d, { al: "center" }) }, { v: "", s: {} }, { v: tr(text), s: { wrap: true, fc: "374151" } }, { v: "", s: {} }]);
     leg("staging", "Layer: staging / base models", pal("blue")); leg("intermediate", "Layer: intermediate models", pal("purple")); leg("marts", "Layer: marts / final models", pal("green"));
     leg("direct", "Column copied as is", pal("green")); leg("rename", "Column renamed", pal("teal")); leg("expression", "Calculation or cast", pal("amber")); leg("aggregation", "sum / count / group by", pal("purple")); leg("window", "Window function", pal("indigo")); leg("macro", "dbt macro", pal("pink")); leg("unknown", "Could not be determined", pal("red"));
-    const summary = { name: "Summary", tab: "111827", cols: [34, 12, 90, 4], rows: sumRows, merges: ["A1:D1", "A2:D2"], heights: { 0: 36, 1: 22 }, freeze: 0, filter: "" };
+    const summary = { name: tr("Summary"), tab: "111827", cols: [34, 12, 90, 4], rows: sumRows, merges: ["A1:D1", "A2:D2"], heights: { 0: 36, 1: 22 }, freeze: 0, filter: "" };
     return xlsx([summary].concat(data));
   }
 
@@ -196,16 +198,16 @@
 
   function modelRows(result) {
     return result.models.map((m) => ({
-      model: m.name, table_name: m.tableName || m.name, tags: (m.tags || []).join("; "), type: m.kind, layer: m.layer, materialization: m.materialization, incremental_strategy: m.incremental ? m.incremental.effective + (m.incremental.isDefault ? " (default)" : "") : "", unique_key: m.uniqueKey || "", path: m.path, columns: m.columns.length,
+      model: m.name, table_name: m.tableName || m.name, tags: (m.tags || []).join("; "), type: m.kind, layer: m.layer, materialization: m.materialization, incremental_strategy: m.incremental ? m.incremental.effective + (m.incremental.isDefault ? ` (${tr("default")})` : "") : "", unique_key: m.uniqueKey || "", path: m.path, columns: m.columns.length,
       upstream_models: m.upstream.join("; "), upstream_sources: m.upstreamSources.map((s) => s.slice(7)).join("; "), downstream_models: m.downstream.join("; "),
       upstream_count: m.upstream.length + m.upstreamSources.length, downstream_count: m.downstream.length, all_upstream_models: m.transitiveUpstream || 0, all_downstream_models: m.transitiveDownstream || 0,
-      is_final: m.isFinal ? "yes" : "no", depth: m.depth, description: m.description,
+      is_final: m.isFinal ? tr("yes") : tr("no"), depth: m.depth, description: m.description,
     }));
   }
   const MODEL_HEADERS = ["model", "table_name", "tags", "type", "layer", "materialization", "incremental_strategy", "unique_key", "path", "columns", "upstream_models", "upstream_sources", "downstream_models", "upstream_count", "downstream_count", "all_upstream_models", "all_downstream_models", "is_final", "depth", "description"];
 
   function sourceRows(result) {
-    return result.sources.map((s) => ({ source: s.source, table: s.table, database: s.database, schema: s.schema, declared: s.declared ? "yes" : "no", used_by: s.usedBy.join("; "), columns_used: s.usedColumns.join("; "), tags: (s.tags || []).join("; "), freshness_warn_after: s.freshness ? s.freshness.warnAfter : "", freshness_error_after: s.freshness ? s.freshness.errorAfter : "", loaded_at_field: s.loadedAtField || "", last_freshness_status: s.freshnessResult ? s.freshnessResult.status : "", last_loaded_at: s.freshnessResult ? s.freshnessResult.maxLoadedAt : "", description: s.description }));
+    return result.sources.map((s) => ({ source: s.source, table: s.table, database: s.database, schema: s.schema, declared: s.declared ? tr("yes") : tr("no"), used_by: s.usedBy.join("; "), columns_used: s.usedColumns.join("; "), tags: (s.tags || []).join("; "), freshness_warn_after: s.freshness ? s.freshness.warnAfter : "", freshness_error_after: s.freshness ? s.freshness.errorAfter : "", loaded_at_field: s.loadedAtField || "", last_freshness_status: s.freshnessResult ? s.freshnessResult.status : "", last_loaded_at: s.freshnessResult ? s.freshnessResult.maxLoadedAt : "", description: s.description }));
   }
   const SOURCE_HEADERS = ["source", "table", "database", "schema", "declared", "used_by", "columns_used", "tags", "freshness_warn_after", "freshness_error_after", "loaded_at_field", "last_freshness_status", "last_loaded_at", "description"];
 
@@ -223,71 +225,76 @@
   }
 
   // a project with no source() reads seeds: say so rather than print an empty table and "0 / 0"
-  const srcStat = (s) => (s.sourceTables || !s.seeds ? `${s.sourceTables} / ${s.sourceTablesUsed}` : "0 (the models read seeds)");
-  const colStat = (s) => s.columns + (s.columnsNotProduced ? ` (plus ${s.columnsNotProduced} declared in YAML but not produced by the SQL)` : "");
+  const srcStat = (s) => (s.sourceTables || !s.seeds ? `${s.sourceTables} / ${s.sourceTablesUsed}` : tr("0 (the models read seeds)"));
+  const colStat = (s) => s.columns + (s.columnsNotProduced ? " " + tr("(plus {n} declared in YAML but not produced by the SQL)", { n: s.columnsNotProduced }) : "");
   function noSourceText(result) {
     const seeds = result.models.filter((m) => m.kind === "seed").map((m) => m.name);
-    return seeds.length ? `No source table is declared: the models read ${seeds.length} seed(s) instead: ${seeds.join(", ")}.` : "No source table is declared in this project.";
+    return seeds.length ? tr("No source table is declared: the models read {n} seed(s) instead: {list}.", { n: seeds.length, list: seeds.join(", ") }) : tr("No source table is declared in this project.");
   }
+  const list = (a, none) => a.join(", ") || tr(none);
   function toMarkdown(result) {
     const s = result.stats, L = [];
-    L.push(`# dbt documentation: ${result.project.name}`, "");
-    L.push("## Statistics", "");
-    L.push("| Metric | Value |", "|---|---|");
+    const row = (cells) => "| " + cells.map((c) => tr(c)).join(" | ") + " |", rule = (n) => "|" + "---|".repeat(n);
+    L.push("# " + tr("dbt documentation: {name}", { name: result.project.name }), "");
+    L.push("## " + tr("Statistics"), "");
+    L.push(row(["Metric", "Value"]), rule(2));
     [["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables (declared / used)", srcStat(s)], ["Columns (models)", colStat(s)], ["Columns documented", `${s.columnsDocumented} / ${s.columns}`], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain (models)", s.maxDepth], ["Dependencies (edges)", s.edges], ["Join relationships", s.relationships]]
-      .forEach(([k, v]) => L.push(`| ${k} | ${v} |`));
-    L.push("", "Models by layer: " + Object.entries(s.byLayer).map(([k, v]) => `${k} ${v}`).join(", "), "", "Models by materialization: " + Object.entries(s.byMaterialization).map(([k, v]) => `${k} ${v}`).join(", "), "");
-    L.push("## Sources used", "");
+      .forEach(([k, v]) => L.push(`| ${tr(k)} | ${v} |`));
+    L.push("", tr("Models by layer:") + " " + Object.entries(s.byLayer).map(([k, v]) => `${k} ${v}`).join(", "), "", tr("Models by materialization:") + " " + Object.entries(s.byMaterialization).map(([k, v]) => `${k} ${v}`).join(", "), "");
+    L.push("## " + tr("Sources used"), "");
     if (!result.sources.length) L.push(noSourceText(result));
-    else L.push("| Source table | Used by | Columns used |", "|---|---|---|");
-    result.sources.forEach((x) => L.push(`| ${md(x.source + "." + x.table)}${x.declared ? "" : " (not declared)"} | ${md(x.usedBy.join(", ") || "unused")} | ${md(x.usedColumns.join(", "))} |`));
-    L.push("", "## Models", "");
+    else L.push(row(["Source table", "Used by", "Columns used"]), rule(3));
+    result.sources.forEach((x) => L.push(`| ${md(x.source + "." + x.table)}${x.declared ? "" : " " + tr("(not declared)")} | ${md(list(x.usedBy, "unused"))} | ${md(x.usedColumns.join(", "))} |`));
+    L.push("", "## " + tr("Models"), "");
     result.models.forEach((m) => {
-      L.push(`### ${m.name}`, "", `- Type: ${m.kind} | Table: ${m.relationName || m.tableName || m.name}${m.aliased ? " (alias)" : ""} | Layer: ${m.layer} | Tags: ${(m.tags || []).join(", ") || "-"} | Materialization: ${m.materialization}${m.incremental ? " (" + (m.incremental.effective || "default strategy") + (m.incremental.isDefault ? ", default" : "") + (m.uniqueKey ? ", unique_key: " + m.uniqueKey : "") + ")" : ""} | File: \`${m.path}\``);
-      if (m.description) L.push(`- Description: ${md(m.description)}`);
-      L.push(`- Built from: ${[...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))].join(", ") || "nothing (seed)"}`, `- Used by: ${m.downstream.join(", ") || "none (final model)"}`, "");
-      if (m.kind === "seed") { L.push("Columns: " + m.columns.map((c) => c.name).join(", "), ""); return; }
-      L.push("| Column | Type | Transformation | Expression | Direct parents | Source columns | Description |", "|---|---|---|---|---|---|---|");
+      const inc = m.incremental ? " (" + (m.incremental.effective || tr("default strategy")) + (m.incremental.isDefault ? ", " + tr("default") : "") + (m.uniqueKey ? ", unique_key: " + m.uniqueKey : "") + ")" : "";
+      L.push(`### ${m.name}`, "", `- ${tr("Type")}: ${m.kind} | ${tr("Table")}: ${m.relationName || m.tableName || m.name}${m.aliased ? " (" + tr("alias") + ")" : ""} | ${tr("Layer")}: ${m.layer} | ${tr("Tags")}: ${(m.tags || []).join(", ") || "-"} | ${tr("Materialization")}: ${m.materialization}${inc} | ${tr("File")}: \`${m.path}\``);
+      if (m.description) L.push(`- ${tr("Description")}: ${md(m.description)}`);
+      L.push(`- ${tr("Built from")}: ${list([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))], "nothing (seed)")}`, `- ${tr("Used by")}: ${list(m.downstream, "none (final model)")}`, "");
+      if (m.kind === "seed") { L.push(tr("Columns") + ": " + m.columns.map((c) => c.name).join(", "), ""); return; }
+      L.push(row(["Column", "Type", "Transformation", "Expression", "Direct parents", "Source columns", "Description"]), rule(7));
       m.columns.forEach((c) => L.push(`| ${md(c.name)} | ${md(c.dataType)} | ${md(c.kind)} | \`${md((c.expr || "").slice(0, 120))}\` | ${md(c.deps.map(depLabel).join(", "))} | ${md(leavesOf(result, m.name, c.name).join(", "))} | ${md(c.description)} |`));
       L.push("");
     });
-    L.push("## How models are linked (joins and relationship tests)", "", "| Model | Type | Joined with | Left | Right |", "|---|---|---|---|---|");
+    L.push("## " + tr("How models are linked (joins and relationship tests)"), "", row(["Model", "Type", "Joined with", "Left", "Right"]), rule(5));
     result.relationships.forEach((r) => L.push(`| ${md(r.model)} | ${md(r.joinType)} | ${md(r.joinedTable)} | ${md(r.left.join(", "))} | ${md(r.right.join(", "))} |`));
-    L.push("", "## Column lineage: sources to final models", "", "| Final model | Column | Source column | Path |", "|---|---|---|---|");
-    P.lineageRows(result, true).forEach((r) => L.push(`| ${md(r.model)} | ${md(r.column)} | ${md(r.sourceTable ? r.sourceTable + "." + r.sourceColumn : "(none)")} | ${md(r.path)} |`));
+    L.push("", "## " + tr("Column lineage: sources to final models"), "", row(["Final model", "Column", "Source column", "Path"]), rule(4));
+    P.lineageRows(result, true).forEach((r) => L.push(`| ${md(r.model)} | ${md(r.column)} | ${md(r.sourceTable ? r.sourceTable + "." + r.sourceColumn : tr("(none)"))} | ${md(r.path)} |`));
     L.push("");
     return L.join("\n");
   }
 
   function toHtml(result) {
     const s = result.stats;
-    const table = (head, rows) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+    const table = (head, rows) => `<table><thead><tr>${head.map((h) => `<th>${esc(tr(h))}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const chips = (arr) => arr.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ") || "-";
     const sections = [];
-    sections.push(`<h2>Statistics</h2><div class="cards">${[["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables used", s.sourceTables || !s.seeds ? `${s.sourceTablesUsed}/${s.sourceTables}` : "0 (seeds)"], ["Columns", s.columns], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain", s.maxDepth]].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("")}</div>`);
-    sections.push(`<h2>Sources used</h2>${!result.sources.length ? `<p>${esc(noSourceText(result))}</p>` : table(["Source table", "Used by", "Columns used"], result.sources.map((x) => [esc(`${x.source}.${x.table}`) + (x.declared ? "" : " <i>(not declared)</i>"), chips(x.usedBy), chips(x.usedColumns)]))}`);
-    sections.push("<h2>Models</h2>" + result.models.map((m) => {
-      const head = `<h3 id="m-${esc(m.name)}">${esc(m.name)} <small>${esc(m.kind)} · ${esc(m.layer)} · ${esc(m.materialization)}${m.incremental ? " (" + esc(m.incremental.effective || "default") + ")" : ""}</small></h3><p class="meta">${esc(m.path)}</p>${m.description ? `<p>${esc(m.description)}</p>` : ""}<p><b>Built from:</b> ${chips([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))])}<br><b>Used by:</b> ${chips(m.downstream)}</p>`;
-      if (m.kind === "seed") return head + `<p>Columns: ${chips(m.columns.map((c) => c.name))}</p>`;
+    sections.push(`<h2>${esc(tr("Statistics"))}</h2><div class="cards">${[["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables used", s.sourceTables || !s.seeds ? `${s.sourceTablesUsed}/${s.sourceTables}` : tr("0 (seeds)")], ["Columns", s.columns], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain", s.maxDepth]].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(tr(k))}</span></div>`).join("")}</div>`);
+    sections.push(`<h2>${esc(tr("Sources used"))}</h2>${!result.sources.length ? `<p>${esc(noSourceText(result))}</p>` : table(["Source table", "Used by", "Columns used"], result.sources.map((x) => [esc(`${x.source}.${x.table}`) + (x.declared ? "" : ` <i>${esc(tr("(not declared)"))}</i>`), chips(x.usedBy), chips(x.usedColumns)]))}`);
+    sections.push(`<h2>${esc(tr("Models"))}</h2>` + result.models.map((m) => {
+      const head = `<h3 id="m-${esc(m.name)}">${esc(m.name)} <small>${esc(m.kind)} · ${esc(m.layer)} · ${esc(m.materialization)}${m.incremental ? " (" + esc(m.incremental.effective || tr("default")) + ")" : ""}</small></h3><p class="meta">${esc(m.path)}</p>${m.description ? `<p>${esc(m.description)}</p>` : ""}<p><b>${esc(tr("Built from"))}:</b> ${chips([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))])}<br><b>${esc(tr("Used by"))}:</b> ${chips(m.downstream)}</p>`;
+      if (m.kind === "seed") return head + `<p>${esc(tr("Columns"))}: ${chips(m.columns.map((c) => c.name))}</p>`;
       return head + table(["Column", "Type", "Transformation", "Expression", "Direct parents", "Source columns", "Description"], m.columns.map((c) => [`<b>${esc(c.name)}</b>`, esc(c.dataType), esc(c.kind), `<code>${esc((c.expr || "").slice(0, 160))}</code>`, chips(c.deps.map(depLabel)), chips(leavesOf(result, m.name, c.name)), esc(c.description)]));
     }).join(""));
-    sections.push(`<h2>How models are linked</h2>${table(["Model", "Type", "Joined with", "Left", "Right"], result.relationships.map((r) => [esc(r.model), esc(r.joinType), esc(r.joinedTable), chips(r.left), chips(r.right)]))}`);
-    sections.push(`<h2>Column lineage: sources to final models</h2>${table(["Final model", "Column", "Source column", "Path"], P.lineageRows(result, true).map((r) => [esc(r.model), esc(r.column), esc(r.sourceTable ? `${r.sourceTable}.${r.sourceColumn}` : "(none)"), `<code>${esc(r.path)}</code>`]))}`);
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>dbt documentation: ${esc(result.project.name)}</title><style>
+    sections.push(`<h2>${esc(tr("How models are linked"))}</h2>${table(["Model", "Type", "Joined with", "Left", "Right"], result.relationships.map((r) => [esc(r.model), esc(r.joinType), esc(r.joinedTable), chips(r.left), chips(r.right)]))}`);
+    sections.push(`<h2>${esc(tr("Column lineage: sources to final models"))}</h2>${table(["Final model", "Column", "Source column", "Path"], P.lineageRows(result, true).map((r) => [esc(r.model), esc(r.column), esc(r.sourceTable ? `${r.sourceTable}.${r.sourceColumn}` : tr("(none)")), `<code>${esc(r.path)}</code>`]))}`);
+    const title = esc(tr("dbt documentation: {name}", { name: result.project.name }));
+    return `<!doctype html><html lang="${I.lang()}"><head><meta charset="utf-8"><title>${title}</title><style>
 body{font:14px/1.5 system-ui,Segoe UI,Arial,sans-serif;margin:32px auto;max-width:1200px;padding:0 20px;color:#17231e}h1{margin-bottom:0}h2{margin-top:40px;border-bottom:2px solid #c9ef74;padding-bottom:4px}h3 small{font-weight:400;color:#58665e;font-size:12px}
 table{border-collapse:collapse;width:100%;margin:10px 0 24px;font-size:12.5px}th,td{border:1px solid #d7ddd4;padding:5px 8px;text-align:left;vertical-align:top}th{background:#f3f5ef}code{font-size:11.5px;color:#444}
 .chip{display:inline-block;background:#eef4e3;border-radius:10px;padding:0 8px;margin:1px 2px;font-size:11.5px}.cards{display:flex;flex-wrap:wrap;gap:10px}.card{border:1px solid #d7ddd4;border-radius:10px;padding:10px 16px;min-width:110px}.card b{display:block;font-size:22px}.card span{color:#58665e;font-size:12px}.meta{color:#58665e;margin-top:-8px}
-</style></head><body><h1>dbt documentation: ${esc(result.project.name)}</h1><p class="meta">Generated locally from the dbt project files.</p>${sections.join("")}</body></html>`;
+</style></head><body><h1>${title}</h1><p class="meta">${esc(tr("Generated locally from the dbt project files."))}</p>${sections.join("")}</body></html>`;
   }
 
   /* Self-contained interactive page: same interface, project data embedded, no file picker. Needs js/assets.js (see tools/build-assets.js). */
   function toViewerHtml(result, opts) {
     const A = root.DbtDocAssets;
-    if (!A) throw new Error("Viewer assets are missing (run node tools/build-assets.js).");
+    if (!A) throw new Error(tr("Viewer assets are missing (run node tools/build-assets.js)."));
     const data = JSON.stringify(P.serialize(result, opts)).replace(/</g, "\\u003c").replace(/\u2028|\u2029/g, "");
     const inline = (code) => String(code).replace(/<\/script/gi, "<\\/script");
-    return `<!doctype html>\n<html lang="en" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>\n<title>dbt documentation: ${esc(result.project.name)}</title>\n<style>${A.css}</style></head>\n<body>${A.body}\n<script id="dbt-data" type="application/json">${data}</script>\n` +
-      ["project", "diff", "search", "exporters", "graph"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
+    const lang = I.lang(); // the shared page opens in the language it was exported in, unless its reader already chose one
+    return `<!doctype html>\n<html lang="${lang}" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>window.DbtDocLang=${JSON.stringify(lang)};try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>\n<title>${esc(tr("dbt documentation: {name}", { name: result.project.name }))}</title>\n<style>${A.css}</style></head>\n<body>${A.body}\n<script id="dbt-data" type="application/json">${data}</script>\n` +
+      ["i18n", "project", "diff", "search", "exporters", "graph"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
       `\n<script>window.DbtDocData = JSON.parse(document.getElementById("dbt-data").textContent);</script>\n<script>${inline(A.scripts.app)}</script></body></html>`;
   }
 

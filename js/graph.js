@@ -11,7 +11,7 @@
   function render(container, nodes, edges, opts) {
     opts = opts || {};
     container.textContent = "";
-    if (!nodes.length) { container.textContent = "Nothing to display."; return; }
+    if (!nodes.length) { container.textContent = root.DbtDoc && root.DbtDoc.i18n ? root.DbtDoc.i18n.t("Nothing to display.") : "Nothing to display."; return; }
     const W = opts.width || 200, H = opts.height || 46, GX = opts.gapX || 70, GY = opts.gapY || 14;
     const byLayer = new Map();
     nodes.forEach((n) => { if (!byLayer.has(n.layer)) byLayer.set(n.layer, []); byLayer.get(n.layer).push(n); });
