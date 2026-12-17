@@ -17,7 +17,9 @@ Everything runs **in your browser**. No install, no upload, no AI service: files
 ## Demo
 A 2-minute video (English, 2 min 16 s) on the sample project: loading a project, sources, model and column lineage, impact analysis, comparing two versions and dark mode. Press play below.
 
-<video src="https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.mp4" poster="https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.jpg" controls muted width="100%"></video>
+
+https://github.com/user-attachments/assets/35fd9161-f816-41e4-9299-87167b1443bb
+
 
 If the player does not load, [download the video (MP4)](https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.mp4).
 
