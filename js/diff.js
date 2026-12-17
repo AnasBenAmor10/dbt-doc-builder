@@ -2,6 +2,9 @@
 (function (root) {
   "use strict";
   const P = () => root.DbtDoc.project;
+  // text for people follows the language chosen in the interface (English by default); the comparison itself is language-free
+  const I = () => (root.DbtDoc && root.DbtDoc.i18n) || require("./i18n.js");
+  const tr = (s, v) => I().t(s, v);
   const normSql = (s) => String(s || "").replace(/--[^\n]*/g, "").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\s+/g, " ").trim().toLowerCase();
   const normExpr = (s) => String(s || "").replace(/\s+/g, " ").trim().toLowerCase();
   const setDiff = (a, b) => ({ added: b.filter((x) => !a.includes(x)), removed: a.filter((x) => !b.includes(x)) });
@@ -13,7 +16,26 @@
     return [...new Set(out)];
   };
   // "a → b" for a lineage, or what broke it
-  const lineageText = (l) => `[${l.before.join(", ")}] → ${l.broken ? "broken lineage: " + l.broken.join("; ") : "[" + l.after.join(", ") + "]"}`;
+  const lineageText = (l) => `[${l.before.join(", ")}] → ${l.broken ? tr("broken lineage") + ": " + l.broken.map(trBroken).join("; ") : "[" + l.after.join(", ") + "]"}`;
+  // the details below are built in English; these turn them into the chosen language for display and exports
+  function trBroken(s) {
+    const m = /^(.*) not found in (.*?)(?: \(in ([^()]*)\))?$/.exec(s);
+    if (!m) return s;
+    return tr("{ref} not found in {inputs}", { ref: m[1], inputs: m[2] === "its inputs" ? tr("its inputs") : m[2] }) + (m[3] ? " " + tr("(in {model})", { model: m[3] }) : "");
+  }
+  function trNote(s) {
+    const side = (x) => { const w = /^warn (.*), error (.*)$/.exec(x); return x === "none" ? tr("none") : w ? tr("warn {warn}, error {error}", { warn: w[1], error: w[2] }) : x; };
+    const m = /^freshness (.*) → (.*)$/.exec(s || "");
+    return m ? tr("freshness {before} → {after}", { before: side(m[1]), after: side(m[2]) }) : s;
+  }
+  function trDetail(c) {
+    const d = String(c.detail || ""), sides = (word) => d.split(" → ").map((x) => (x === word ? tr(word) : x)).join(" → ");
+    if (c.type === "SQL") return tr(d);
+    if (c.type === "incremental strategy") return sides("default");
+    if (c.type === "unique key") return sides("none");
+    if (c.type === "description") return d.replace(/^\(none\)/, tr("(none)")).replace(/\(none\)$/, tr("(none)"));
+    return d;
+  }
   const leafSig = (res, model, col) => res.trace(model, col).leaves.map((l) => `${l.label}.${l.col}`).sort();
 
   function compare(before, after) {
@@ -102,51 +124,55 @@
   function label(v, d) { return d.before.name === d.after.name && v.from && d.before.from !== d.after.from ? `${v.name} (${v.from})` : v.name; }
   function toMarkdown(d) {
     const L = [], s = d.summary;
-    L.push(`# Changes: ${label(d.before, d)} → ${label(d.after, d)}`, "");
-    L.push(`- Models added: **${s.modelsAdded}**, removed: **${s.modelsRemoved}**, changed: **${s.modelsChanged}**`, `- Columns added: **${s.columnsAdded}**, removed: **${s.columnsRemoved}**, lineage changed: **${s.lineageChanged}**`, `- Possibly breaking: **${s.breaking}**; downstream models to re-check: **${s.impacted}**`, "");
-    if (d.breaking.length) { L.push("## Possibly breaking", "", "| Change | Where | Used by |", "|---|---|---|"); d.breaking.forEach((b) => L.push(`| ${b.kind} | ${b.model}${b.column ? "." + b.column : ""} | ${b.usedBy.join(", ")} |`)); L.push(""); }
-    if (d.models.added.length) { L.push("## Models added", ""); d.models.added.forEach((m) => L.push(`- ${m.name} (${m.layer}, ${m.columns} columns)`)); L.push(""); }
-    if (d.models.removed.length) { L.push("## Models removed", ""); d.models.removed.forEach((m) => L.push(`- ${m.name}${m.usedBy.length ? ` (still referenced by ${m.usedBy.join(", ")})` : ""}`)); L.push(""); }
+    const shortT = (t) => (t ? short(t) : tr("(none)"));
+    L.push("# " + tr("Changes: {before} → {after}", { before: label(d.before, d), after: label(d.after, d) }), "");
+    L.push("- " + tr("Models added: **{added}**, removed: **{removed}**, changed: **{changed}**", { added: s.modelsAdded, removed: s.modelsRemoved, changed: s.modelsChanged }),
+      "- " + tr("Columns added: **{added}**, removed: **{removed}**, lineage changed: **{lineage}**", { added: s.columnsAdded, removed: s.columnsRemoved, lineage: s.lineageChanged }),
+      "- " + tr("Possibly breaking: **{breaking}**; downstream models to re-check: **{impacted}**", { breaking: s.breaking, impacted: s.impacted }), "");
+    if (d.breaking.length) { L.push("## " + tr("Possibly breaking"), "", `| ${tr("Change")} | ${tr("Where")} | ${tr("Used by")} |`, "|---|---|---|"); d.breaking.forEach((b) => L.push(`| ${tr(b.kind)} | ${b.model}${b.column ? "." + b.column : ""} | ${b.usedBy.join(", ")} |`)); L.push(""); }
+    if (d.models.added.length) { L.push("## " + tr("Models added"), ""); d.models.added.forEach((m) => L.push(`- ${m.name} (${m.layer}, ${tr("{n} columns", { n: m.columns })})`)); L.push(""); }
+    if (d.models.removed.length) { L.push("## " + tr("Models removed"), ""); d.models.removed.forEach((m) => L.push(`- ${m.name}${m.usedBy.length ? " (" + tr("still referenced by {list}", { list: m.usedBy.join(", ") }) + ")" : ""}`)); L.push(""); }
     if (d.models.changed.length) {
-      L.push("## Models changed", "");
+      L.push("## " + tr("Models changed"), "");
       d.models.changed.forEach((m) => {
         L.push(`### ${m.name}`);
-        m.changes.forEach((c) => L.push(`- ${c.type}: ${c.detail}`));
-        if (m.columns.added.length) L.push(`- columns added: ${m.columns.added.join(", ")}`);
-        if (m.columns.removed.length) L.push(`- columns removed: ${m.columns.removed.join(", ")}`);
-        m.columns.types.forEach((t) => L.push(`- type of ${t.col}: ${t.before} → ${t.after}`));
-        m.columns.lineage.forEach((l) => L.push(`- lineage of ${l.col}: ${lineageText(l)}`));
-        m.columns.descriptions.forEach((l) => L.push(`- description of ${l.col}: ${short(l.before)} → ${short(l.after)}`));
-        m.columns.expression.forEach((l) => L.push(`- expression of ${l.col} changed`));
+        m.changes.forEach((c) => L.push(`- ${tr(c.type)}: ${trDetail(c)}`));
+        if (m.columns.added.length) L.push(`- ${tr("columns added:")} ${m.columns.added.join(", ")}`);
+        if (m.columns.removed.length) L.push(`- ${tr("columns removed:")} ${m.columns.removed.join(", ")}`);
+        m.columns.types.forEach((t) => L.push(`- ${tr("type of {col}:", { col: t.col })} ${t.before} → ${t.after}`));
+        m.columns.lineage.forEach((l) => L.push(`- ${tr("lineage of {col}:", { col: l.col })} ${lineageText(l)}`));
+        m.columns.descriptions.forEach((l) => L.push(`- ${tr("description of {col}:", { col: l.col })} ${shortT(l.before)} → ${shortT(l.after)}`));
+        m.columns.expression.forEach((l) => L.push(`- ${tr("expression of {col} changed", { col: l.col })}`));
         L.push("");
       });
     }
     if (d.sources.added.length || d.sources.removed.length || d.sources.changed.length) {
-      L.push("## Sources", "");
-      d.sources.added.forEach((x) => L.push(`- added: ${x.id}`)); d.sources.removed.forEach((x) => L.push(`- removed: ${x.id}`));
-      d.sources.changed.forEach((x) => L.push(`- ${x.id}: +[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + x.note : ""}`)); L.push("");
+      L.push("## " + tr("Sources"), "");
+      d.sources.added.forEach((x) => L.push(`- ${tr("added:")} ${x.id}`)); d.sources.removed.forEach((x) => L.push(`- ${tr("removed:")} ${x.id}`));
+      d.sources.changed.forEach((x) => L.push(`- ${x.id}: +[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + trNote(x.note) : ""}`)); L.push("");
     }
-    if (d.impacted.length) L.push("## Downstream models to re-check", "", d.impacted.join(", "), "");
+    if (d.impacted.length) L.push("## " + tr("Downstream models to re-check"), "", d.impacted.join(", "), "");
     return L.join("\n");
   }
 
   function csvRows(d) {
-    const rows = [];
-    d.models.added.forEach((m) => rows.push({ type: "model added", where: m.name, detail: `${m.layer}, ${m.columns} columns` }));
-    d.models.removed.forEach((m) => rows.push({ type: "model removed", where: m.name, detail: m.usedBy.length ? "still used by " + m.usedBy.join(", ") : "" }));
+    const rows = [], shortT = (t) => (t ? short(t) : tr("(none)"));
+    const add = (type, where, detail) => rows.push({ type: tr(type), where, detail });
+    d.models.added.forEach((m) => add("model added", m.name, `${m.layer}, ${tr("{n} columns", { n: m.columns })}`));
+    d.models.removed.forEach((m) => add("model removed", m.name, m.usedBy.length ? tr("still used by") + " " + m.usedBy.join(", ") : ""));
     d.models.changed.forEach((m) => {
-      m.changes.forEach((c) => rows.push({ type: c.type, where: m.name, detail: c.detail }));
-      m.columns.added.forEach((c) => rows.push({ type: "column added", where: `${m.name}.${c}`, detail: "" }));
-      m.columns.removed.forEach((c) => rows.push({ type: "column removed", where: `${m.name}.${c}`, detail: "" }));
-      m.columns.types.forEach((c) => rows.push({ type: "column type", where: `${m.name}.${c.col}`, detail: `${c.before} → ${c.after}` }));
-      m.columns.lineage.forEach((c) => rows.push({ type: c.broken ? "lineage broken" : "lineage changed", where: `${m.name}.${c.col}`, detail: lineageText(c) }));
-      m.columns.descriptions.forEach((c) => rows.push({ type: "column description", where: `${m.name}.${c.col}`, detail: `${short(c.before)} → ${short(c.after)}` }));
-      m.columns.expression.forEach((c) => rows.push({ type: "expression changed", where: `${m.name}.${c.col}`, detail: `${c.before} → ${c.after}` }));
+      m.changes.forEach((c) => add(c.type, m.name, trDetail(c)));
+      m.columns.added.forEach((c) => add("column added", `${m.name}.${c}`, ""));
+      m.columns.removed.forEach((c) => add("column removed", `${m.name}.${c}`, ""));
+      m.columns.types.forEach((c) => add("column type", `${m.name}.${c.col}`, `${c.before} → ${c.after}`));
+      m.columns.lineage.forEach((c) => add(c.broken ? "lineage broken" : "lineage changed", `${m.name}.${c.col}`, lineageText(c)));
+      m.columns.descriptions.forEach((c) => add("column description", `${m.name}.${c.col}`, `${shortT(c.before)} → ${shortT(c.after)}`));
+      m.columns.expression.forEach((c) => add("expression changed", `${m.name}.${c.col}`, `${c.before} → ${c.after}`));
     });
-    d.sources.added.forEach((x) => rows.push({ type: "source added", where: x.id, detail: "" }));
-    d.sources.removed.forEach((x) => rows.push({ type: "source removed", where: x.id, detail: "" }));
-    d.sources.changed.forEach((x) => rows.push({ type: "source columns", where: x.id, detail: `+[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + x.note : ""}` }));
-    d.breaking.forEach((b) => rows.push({ type: "POSSIBLY BREAKING: " + b.kind, where: b.model + (b.column ? "." + b.column : ""), detail: "used by " + b.usedBy.join(", ") }));
+    d.sources.added.forEach((x) => add("source added", x.id, ""));
+    d.sources.removed.forEach((x) => add("source removed", x.id, ""));
+    d.sources.changed.forEach((x) => add("source columns", x.id, `+[${x.added.join(", ")}] -[${x.removed.join(", ")}]${x.note ? " " + trNote(x.note) : ""}`));
+    d.breaking.forEach((b) => rows.push({ type: tr("POSSIBLY BREAKING:") + " " + tr(b.kind), where: b.model + (b.column ? "." + b.column : ""), detail: tr("used by") + " " + b.usedBy.join(", ") }));
     return rows;
   }
 
@@ -186,7 +212,7 @@
     return rows;
   }
 
-  const api = { lineDiff, compare, toMarkdown, csvRows, label, lineageText, CSV_HEADERS: ["type", "where", "detail"] };
+  const api = { lineDiff, compare, toMarkdown, csvRows, label, lineageText, trDetail, trBroken, trNote, CSV_HEADERS: ["type", "where", "detail"] };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.DbtDoc = root.DbtDoc || {};
   root.DbtDoc.diff = api;

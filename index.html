@@ -4,32 +4,33 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>dbt Documentation Builder</title>
-  <script>try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
+  <script>try{var l=localStorage.getItem("dbtdoc-lang");if(l==="fr"||l==="en")document.documentElement.lang=l}catch(e){}try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="stylesheet" href="css/app.css" />
 </head>
 <body>
   <div class="layout">
     <aside class="side" id="side">
-      <button class="brand" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
-      <nav class="tabs" id="tabs" role="tablist" aria-label="Sections"></nav>
-      <div class="side-foot"><button class="side-link" type="button" data-home>Open another project</button><small>Runs in your browser. Nothing is uploaded.</small></div>
+      <button class="brand" type="button" data-home title="Back to start" data-i18n-attr="title"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
+      <nav class="tabs" id="tabs" role="tablist" aria-label="Sections" data-i18n-attr="aria-label"></nav>
+      <div class="side-foot"><button class="side-link" type="button" data-home data-i18n>Open another project</button><small data-i18n>Runs in your browser. Nothing is uploaded.</small></div>
     </aside>
 
     <div class="content">
       <header class="top">
-        <button class="brand brand-top" type="button" data-home title="Back to start"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
+        <button class="brand brand-top" type="button" data-home title="Back to start" data-i18n-attr="title"><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="brand-text"><strong>dbt</strong> Documentation Builder</span></button>
         <div class="gsearch" id="gsearch" role="search">
-          <input id="gs-input" type="search" placeholder="Search models, columns, code…" aria-label="Search the project" autocomplete="off" spellcheck="false" />
+          <input id="gs-input" type="search" placeholder="Search models, columns, code…" aria-label="Search the project" data-i18n-attr="placeholder aria-label" autocomplete="off" spellcheck="false" />
           <kbd class="gs-kbd" aria-hidden="true">/</kbd>
-          <select id="gs-mode" aria-label="Matching"><option value="exact">Exact</option><option value="tolerant">Tolerant</option></select>
-          <div class="gs-panel" id="gs-panel" hidden><div class="gs-list" id="gs-list" role="listbox" aria-label="Results"></div><div class="gs-prev" id="gs-prev"></div></div>
+          <select id="gs-mode" aria-label="Matching" data-i18n-attr="aria-label"><option value="exact" data-i18n>Exact</option><option value="tolerant" data-i18n>Tolerant</option></select>
+          <div class="gs-panel" id="gs-panel" hidden><div class="gs-list" id="gs-list" role="listbox" aria-label="Results" data-i18n-attr="aria-label"></div><div class="gs-prev" id="gs-prev"></div></div>
         </div>
         <div class="top-actions">
-          <button id="btn-share" class="btn primary" type="button" hidden>Share as interactive HTML</button>
-          <span class="pick"><button type="button" class="btn " aria-haspopup="true" aria-expanded="false">Open project</button><span class="pick-menu" hidden><label for="folder-input">Folder</label><label for="zip-input">.zip file</label></span></span>
+          <button id="btn-share" class="btn primary" type="button" hidden data-i18n>Share as interactive HTML</button>
+          <span class="pick"><button type="button" class="btn " aria-haspopup="true" aria-expanded="false" data-i18n>Open project</button><span class="pick-menu" hidden><label for="folder-input" data-i18n>Folder</label><label for="zip-input" data-i18n>.zip file</label></span></span>
           <input id="folder-input" type="file" webkitdirectory directory multiple hidden />
           <input id="zip-input" type="file" accept=".zip,application/zip,application/x-zip-compressed" hidden />
-          <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme">Dark mode</button>
+          <button id="btn-theme" class="btn ghost" type="button" aria-label="Toggle theme" data-i18n-attr="aria-label">Dark mode</button>
+          <span class="lang-switch" role="group" aria-label="Language" data-i18n-attr="aria-label"><button type="button" data-lang="en" lang="en" title="English" aria-pressed="true">EN</button><button type="button" data-lang="fr" lang="fr" title="Français" aria-pressed="false">FR</button></span>
         </div>
       </header>
 
@@ -37,61 +38,62 @@
         <section id="welcome" class="welcome">
           <div id="choice" class="hero">
             <div class="hero-copy">
-              <h1>Trace every column back to its source</h1>
-              <p class="lead">Open a dbt project and get its lineage, impact analysis and documentation in seconds. Everything is computed in your browser.</p>
+              <h1 data-i18n>Trace every column back to its source</h1>
+              <p class="lead" data-i18n>Open a dbt project and get its lineage, impact analysis and documentation in seconds. Everything is computed in your browser.</p>
               <div class="choices">
-                <button class="choice primary" id="choose-doc" type="button"><span class="choice-title">Document a project</span><span class="choice-text">Sources, models, column lineage from the sources to the final models, impact analysis and exports.</span></button>
-                <button class="choice" id="choose-cmp" type="button"><span class="choice-title">Compare two versions</span><span class="choice-text">See which models and columns were added, removed or changed, and what may break downstream.</span></button>
+                <button class="choice primary" id="choose-doc" type="button"><span class="choice-title" data-i18n>Document a project</span><span class="choice-text" data-i18n>Sources, models, column lineage from the sources to the final models, impact analysis and exports.</span></button>
+                <button class="choice" id="choose-cmp" type="button"><span class="choice-title" data-i18n>Compare two versions</span><span class="choice-text" data-i18n>See which models and columns were added, removed or changed, and what may break downstream.</span></button>
               </div>
-              <p class="privacy">Your files stay on your computer. Nothing is uploaded and no AI service is called.</p>
+              <p class="privacy" data-i18n>Your files stay on your computer. Nothing is uploaded and no AI service is called.</p>
             </div>
             <figure class="hero-fig">
-              <svg class="hero-map" viewBox="0 0 600 400" role="img" aria-label="Example of column lineage: raw.payments.amount_cents flows through stg_payments.amount to fct_orders.balance_due"><text class="lane lane-src" x="8" y="22">Sources</text><rect class="laneline lane-src" x="8" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-stg" x="158" y="22">Staging</text><rect class="laneline lane-stg" x="158" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-int" x="308" y="22">Intermediate</text><rect class="laneline lane-int" x="308" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-mrt" x="458" y="22">Marts</text><rect class="laneline lane-mrt" x="458" y="30" width="124" height="3" rx="1.5"/><path class="e" d="M132 70C145 70 145 70 158 70"/><path class="e" d="M132 150C145 150 145 150 158 150"/><path class="e" d="M132 230C145 230 145 230 158 230"/><path class="e" d="M132 310C145 310 145 310 158 310"/><path class="e" d="M282 70C370 70 370 110 458 110"/><path class="e" d="M282 230C295 230 295 190 308 190"/><path class="e" d="M432 190C445 190 445 110 458 110"/><path class="e" d="M282 310C295 310 295 310 308 310"/><path class="e" d="M432 310C445 310 445 250 458 250"/><path class="e" d="M282 70C295 70 295 310 308 310"/><path class="e" d="M582 110C520 110 520 350 458 350"/><path class="e hl" pathLength="1" d="M132 150C145 150 145 150 158 150"/><path class="e hl hl2" pathLength="1" d="M282 150C370 150 370 110 458 110"/><g class="n n-src" transform="translate(8,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-src on on0" transform="translate(8,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.payments</text><text class="t2" x="14" y="38">amount_cents</text></g><g class="n n-src" transform="translate(8,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-src" transform="translate(8,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.customers</text><text class="t2" x="14" y="38">id</text></g><g class="n n-stg" transform="translate(158,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-stg on on1" transform="translate(158,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_payments</text><text class="t2" x="14" y="38">amount</text></g><g class="n n-stg" transform="translate(158,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-stg" transform="translate(158,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-int" transform="translate(308,166)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_order_totals</text><text class="t2" x="14" y="38">items_amount</text></g><g class="n n-int" transform="translate(308,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_customer_orders</text><text class="t2" x="14" y="38">order_count</text></g><g class="n n-mrt on on2" transform="translate(458,86)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">fct_orders</text><text class="t2" x="14" y="38">balance_due</text></g><g class="n n-mrt" transform="translate(458,226)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">dim_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-mrt" transform="translate(458,326)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">rpt_revenue_monthly</text><text class="t2" x="14" y="38">revenue</text></g></svg>
-              <figcaption>One column, traced: <code>raw.payments.amount_cents</code> becomes <code>stg_payments.amount</code>, then <code>fct_orders.balance_due</code>.</figcaption>
+              <svg class="hero-map" viewBox="0 0 600 400" role="img" data-i18n-attr="aria-label" aria-label="Example of column lineage: raw.payments.amount_cents flows through stg_payments.amount to fct_orders.balance_due"><text class="lane lane-src" x="8" y="22">Sources</text><rect class="laneline lane-src" x="8" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-stg" x="158" y="22">Staging</text><rect class="laneline lane-stg" x="158" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-int" x="308" y="22">Intermediate</text><rect class="laneline lane-int" x="308" y="30" width="124" height="3" rx="1.5"/><text class="lane lane-mrt" x="458" y="22">Marts</text><rect class="laneline lane-mrt" x="458" y="30" width="124" height="3" rx="1.5"/><path class="e" d="M132 70C145 70 145 70 158 70"/><path class="e" d="M132 150C145 150 145 150 158 150"/><path class="e" d="M132 230C145 230 145 230 158 230"/><path class="e" d="M132 310C145 310 145 310 158 310"/><path class="e" d="M282 70C370 70 370 110 458 110"/><path class="e" d="M282 230C295 230 295 190 308 190"/><path class="e" d="M432 190C445 190 445 110 458 110"/><path class="e" d="M282 310C295 310 295 310 308 310"/><path class="e" d="M432 310C445 310 445 250 458 250"/><path class="e" d="M282 70C295 70 295 310 308 310"/><path class="e" d="M582 110C520 110 520 350 458 350"/><path class="e hl" pathLength="1" d="M132 150C145 150 145 150 158 150"/><path class="e hl hl2" pathLength="1" d="M282 150C370 150 370 110 458 110"/><g class="n n-src" transform="translate(8,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-src on on0" transform="translate(8,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.payments</text><text class="t2" x="14" y="38">amount_cents</text></g><g class="n n-src" transform="translate(8,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-src" transform="translate(8,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">raw.customers</text><text class="t2" x="14" y="38">id</text></g><g class="n n-stg" transform="translate(158,46)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_orders</text><text class="t2" x="14" y="38">order_id</text></g><g class="n n-stg on on1" transform="translate(158,126)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_payments</text><text class="t2" x="14" y="38">amount</text></g><g class="n n-stg" transform="translate(158,206)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_order_items</text><text class="t2" x="14" y="38">quantity</text></g><g class="n n-stg" transform="translate(158,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">stg_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-int" transform="translate(308,166)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_order_totals</text><text class="t2" x="14" y="38">items_amount</text></g><g class="n n-int" transform="translate(308,286)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">int_customer_orders</text><text class="t2" x="14" y="38">order_count</text></g><g class="n n-mrt on on2" transform="translate(458,86)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">fct_orders</text><text class="t2" x="14" y="38">balance_due</text></g><g class="n n-mrt" transform="translate(458,226)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">dim_customers</text><text class="t2" x="14" y="38">customer_id</text></g><g class="n n-mrt" transform="translate(458,326)"><rect class="box" width="124" height="48" rx="8"/><rect class="bar" width="4" height="48" rx="2"/><text class="t1" x="14" y="21">rpt_revenue_monthly</text><text class="t2" x="14" y="38">revenue</text></g></svg>
+              <figcaption data-i18n>One column, traced: <code>raw.payments.amount_cents</code> becomes <code>stg_payments.amount</code>, then <code>fct_orders.balance_due</code>.</figcaption>
             </figure>
           </div>
 
           <div id="mode-doc" hidden>
-            <button class="back" type="button" data-back>Back</button>
+            <button class="back" type="button" data-back data-i18n>Back</button>
             <div id="dropzone" class="dropzone" tabindex="0">
-              <h1>Drop your dbt project here</h1>
-              <p>A folder or a <code>.zip</code> file, as you prefer. It must contain <code>dbt_project.yml</code>. A <code>manifest.json</code> alone also works.</p>
-              <p><span class="pick"><button type="button" class="btn primary big" aria-haspopup="true" aria-expanded="false">Select project</button><span class="pick-menu" hidden><label for="folder-input">Folder</label><label for="zip-input">.zip file</label></span></span></p>
+              <h1 data-i18n>Drop your dbt project here</h1>
+              <p data-i18n>A folder or a <code>.zip</code> file, as you prefer. It must contain <code>dbt_project.yml</code>. A <code>manifest.json</code> alone also works.</p>
+              <p><span class="pick"><button type="button" class="btn primary big" aria-haspopup="true" aria-expanded="false" data-i18n>Select project</button><span class="pick-menu" hidden><label for="folder-input" data-i18n>Folder</label><label for="zip-input" data-i18n>.zip file</label></span></span></p>
               <p id="progress" class="progress" role="status"></p>
             </div>
             <ul class="features">
-              <li><b>Sources and models</b> with the columns each one reads or produces</li>
-              <li><b>Column lineage</b> from raw source columns to the final models</li>
-              <li><b>Impact analysis</b> of any table, model or column</li>
-              <li><b>Better with <code>target/</code></b>: add <code>manifest.json</code> and <code>catalog.json</code> for resolved macros and real column types</li>
+              <li data-i18n><b>Sources and models</b> with the columns each one reads or produces</li>
+              <li data-i18n><b>Column lineage</b> from raw source columns to the final models</li>
+              <li data-i18n><b>Impact analysis</b> of any table, model or column</li>
+              <li data-i18n><b>Better with <code>target/</code></b>: add <code>manifest.json</code> and <code>catalog.json</code> for resolved macros and real column types</li>
             </ul>
           </div>
 
           <div id="mode-cmp" hidden>
-            <button class="back" type="button" data-back>Back</button>
-            <h1 class="page-title">Compare two versions</h1>
+            <button class="back" type="button" data-back data-i18n>Back</button>
+            <h1 class="page-title" data-i18n>Compare two versions</h1>
             <div class="slots">
-              <div class="slot dropzone" id="slot-before"><h2>Previous version</h2><p class="k">Folder or .zip of the old version of the project.</p>
-                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose project</button><span class="pick-menu" hidden><label for="in-before-folder">Folder</label><label for="in-before-zip">.zip file</label></span></span><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-before-zip" type="file" accept=".zip" hidden />
-                <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder here)</p></div>
-              <div class="slot dropzone" id="slot-after"><h2>New version</h2><p class="k">Folder or .zip of the current version of the project.</p>
-                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose project</button><span class="pick-menu" hidden><label for="in-after-folder">Folder</label><label for="in-after-zip">.zip file</label></span></span><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-after-zip" type="file" accept=".zip" hidden />
-                <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder here)</p></div>
+              <div class="slot dropzone" id="slot-before"><h2 data-i18n>Previous version</h2><p class="k" data-i18n>Folder or .zip of the old version of the project.</p>
+                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false" data-i18n>Choose project</button><span class="pick-menu" hidden><label for="in-before-folder" data-i18n>Folder</label><label for="in-before-zip" data-i18n>.zip file</label></span></span><input id="in-before-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-before-zip" type="file" accept=".zip" hidden />
+                <p class="slot-name k" id="name-before">Nothing chosen (you can also drop a folder or .zip here)</p></div>
+              <div class="slot dropzone" id="slot-after"><h2 data-i18n>New version</h2><p class="k" data-i18n>Folder or .zip of the current version of the project.</p>
+                <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false" data-i18n>Choose project</button><span class="pick-menu" hidden><label for="in-after-folder" data-i18n>Folder</label><label for="in-after-zip" data-i18n>.zip file</label></span></span><input id="in-after-folder" type="file" webkitdirectory directory multiple hidden /><input id="in-after-zip" type="file" accept=".zip" hidden />
+                <p class="slot-name k" id="name-after">Nothing chosen (you can also drop a folder or .zip here)</p></div>
             </div>
-            <p class="center"><button class="btn primary big" id="cmp-go" type="button" disabled>Compare</button></p>
+            <p class="center"><button class="btn primary big" id="cmp-go" type="button" disabled data-i18n>Compare</button></p>
             <p id="cmp-start-progress" class="progress center" role="status"></p>
-            <p class="k center">Each folder may contain <code>target/manifest.json</code> for more precise results.</p>
+            <p class="k center" data-i18n>Each folder may contain <code>target/manifest.json</code> for more precise results.</p>
           </div>
         </section>
 
         <div id="app" hidden>
-          <div class="project-bar"><h2 id="project-title"></h2><div id="project-meta" class="meta"></div><label id="name-toggle" class="k" hidden>Labels <select id="name-mode"><option value="model">Model names</option><option value="table">Table names (alias)</option></select></label></div>
+          <div class="project-bar"><h2 id="project-title"></h2><div id="project-meta" class="meta"></div><label id="name-toggle" class="k" hidden><span data-i18n>Labels</span> <select id="name-mode"><option value="model" data-i18n>Model names</option><option value="table" data-i18n>Table names (alias)</option></select></label></div>
           <div id="view" class="view"></div>
         </div>
       </main>
     </div>
   </div>
 
+  <script src="js/i18n.js"></script>
   <script src="js/yaml.js"></script>
   <script src="js/sql.js"></script>
   <script src="js/lineage.js"></script>

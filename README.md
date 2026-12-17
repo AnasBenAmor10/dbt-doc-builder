@@ -14,6 +14,11 @@ Give it a dbt project folder, get the documentation:
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
+## Demo
+A 2-minute video (English, 2 min 16 s) on the sample project: loading a project, sources, model and column lineage, impact analysis, comparing two versions and dark mode. Click the image to open it.
+
+[![Demo video](docs/demo/dbt-doc-builder-demo-en.jpg)](docs/demo/dbt-doc-builder-demo-en.mp4)
+
 ## Tour of the tool
 The screenshots below use the sample project in `sample_project/` (a fictional shop).
 
@@ -30,6 +35,8 @@ Counts (models, seeds, snapshots, sources, columns, tests), models by layer and 
 ### 3. Sources
 Every source table read by the project, whether it is declared in YAML, which models read it and which columns are used (including columns reached through `SELECT *`). When the project has them, the table also shows column types, freshness thresholds / last results and tags.
 
+Seeds: when a seed loads the table of a declared source (the source's identifier is the seed's table name, and the same schema when the manifest gives both), the seed is linked to that source, so downstream models, impact and the graph follow it. A project with no source table and only seeds says so in the header, the overview and the exports, instead of showing "0 source tables".
+
 ![Sources](docs/screenshots/03-sources.png)
 
 ### 4. Models & columns
@@ -45,6 +52,8 @@ The graph of how models are linked, from sources to final models. Focus on one m
 ### 6. Column lineage
 Choose a final model and a column: the graph goes back through every intermediate model to the raw source columns, with the transformations met on the way. Under the graph, *Where this column comes from* explains it in plain language: a summary sentence, the calculation with its code when the column is computed (window function, concat, `UNION` of several queries…), and the journey of each source column step by step. A *Data types* view shows the type at each step when it is known.
 
+If a column reads a column that no longer exists in its input (renamed or removed upstream), it is shown as **broken lineage** in red, with the missing reference, so you can fix it before dbt fails.
+
 ![Column lineage](docs/screenshots/06-column-lineage.png)
 
 ### 7. Impact analysis
@@ -57,7 +66,7 @@ Choose a previous and a new version of the project (folder or `.zip`).
 
 ![Compare start](docs/screenshots/09-compare-start.png)
 
-The result lists added / removed / changed models, columns added or removed, changed lineage, type and incremental-strategy changes, possibly breaking changes, and the downstream models to re-check. Download it as Markdown or CSV.
+The result lists added / removed / changed models, columns added or removed, changed lineage, broken lineage (with the column that is no longer found), type and incremental-strategy changes, model and column description changes, possibly breaking changes, and the downstream models to re-check. When both versions have the same project name, each one is named by its folder or `.zip`. Download it as Markdown or CSV.
 
 ![Compare result](docs/screenshots/10-compare-result.png)
 
@@ -76,6 +85,16 @@ The field at the top of every page (shortcut `/` or Ctrl+K) searches the whole p
 - It works the same in the shared interactive HTML. If you unticked *Include the SQL code* when exporting, the code is not in the file and is not searched (the page says so).
 
 ![Search](docs/screenshots/11-search.png)
+
+### 11. Language (English / French)
+The **EN / FR** buttons at the top right switch the whole interface between English (default) and French. The choice is remembered in the browser for the next visit. Everything runs locally: no text is sent to a translation service.
+
+The exports follow the chosen language: Markdown, HTML report, Excel workbook (sheet names, titles, column names), CSV files and the comparison report. CSV and Excel column names stay in `snake_case` (in French without accents, for example `table_source`) so scripts can still read them. A few things stay as they are on purpose:
+- model, source, column and table names, and dbt terms (`ref`, `source`, `seed`, `manifest`, materializations, layer names such as staging or marts);
+- the JSON export, which is a data format for scripts: its keys and values stay in English;
+- the short transformation codes in the exported lineage cells (`direct`, `rename`, `aggregation`...), so filters and scripts keep working.
+
+The shared interactive HTML opens in the language that was active when it was exported; the reader can switch it.
 
 ## Share it with someone (interactive HTML)
 After loading a project, click **Share as interactive HTML** (or the *Export* tab). You get ONE `.html` file with the whole documentation inside: overview, graphs, models and columns, column lineage, impact analysis, search, exports (and the comparison if you started from one). Send it by email or Teams; the recipient double-clicks it, nothing to install, nothing uploaded. Untick "Include the SQL code" if the SQL must not be shared.
@@ -104,15 +123,15 @@ Good to know:
 - Models switched off with `enabled=false` (in the SQL `config()`, the YAML or `dbt_project.yml`) are left out, as dbt does.
 - Descriptions written as `{{ doc('name') }}` are read from the `{% docs %}` blocks of the `.md` files. Quoted identifiers (`"Order ID"`) keep their spelling.
 - Filters (WHERE / GROUP BY / JOIN keys) do not create column lineage; join keys appear in **Relationships**.
-- `count(*)` has no column parent. A column that exists in several inputs and is not qualified is marked **ambiguous** (dashed edge).
+- `count(*)` has no column parent, but it depends on the rows of the tables it reads: the impact of a table or a model reaches it (the impact of a single column does not). A column that exists in several inputs and is not qualified is marked **ambiguous** (dashed edge).
 - `SELECT *` over a source with no declared columns cannot list its columns: declare them in YAML, or they are discovered from the columns later models use.
 - Anything it could not understand is listed under *Things to review* (Overview tab) and in each model, so you know where to double-check.
 
 ## Files
-- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph)
+- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph), `js/i18n.js` (English / French texts)
 - `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js` (run each with `node tests/<file>.js`)
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js` (run each with `node tests/<file>.js`)
 - `docs/screenshots/` the images used in this README
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
 - `tools/serve.js` optional local server (`node tools/serve.js`, then http://localhost:4000)

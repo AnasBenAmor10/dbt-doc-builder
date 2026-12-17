@@ -4,10 +4,11 @@
   const D = window.DbtDoc;
   const P = D.project, X = D.exporters, G = D.graph, DF = D.diff;
   const esc = X.esc;
+  const I = D.i18n, T = I.t, Tn = I.tn, Tw = I.tw;
   const $ = (s, r) => (r || document).querySelector(s);
 
   const VIEWER = !!window.DbtDocData; // true inside an exported interactive HTML file
-  const TABS = [["overview", "Overview"], ["sources", "Sources"], ["models", "Models & columns"], ["dag", "Model lineage"], ["column", "Column lineage"], ["final", "Sources → final models"], ["relations", "Relationships"], ["impact", "Impact analysis"], ["compare", "Compare versions"], ["export", "Export"]];
+  const TABS = [["overview", "Overview"], ["sources", "Sources"], ["models", "Models & columns"], ["dag", "Model lineage"], ["column", "Column lineage"], ["final", "Sources → final models"], ["relations", "Relationships"], ["impact", "Impact analysis"], ["compare", "Compare versions"], ["export", "Export"]]; // labels go through T() when shown
   const TAB_GROUPS = [["Explore", ["overview", "sources", "models"]], ["Lineage", ["dag", "column", "final", "relations"]], ["Analyze", ["impact", "compare"]], ["Share", ["export"]]];
   const ICONS = {
     overview: '<rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/>',
@@ -35,11 +36,11 @@
   const nodeName = (n) => (tableMode() ? n.tableName || n.label : n.label);
   const anyAlias = () => result.models.some((m) => m.aliased) || result.sources.some((s) => s.identifier && s.identifier.toLowerCase() !== s.table.toLowerCase());
   const depText = (d) => X.depLabel(d);
-  const kindSpan = (k) => `<span class="kind-${esc(k)}">${esc(k)}</span>`;
+  const kindSpan = (k) => `<span class="kind-${esc(k)}">${esc(I.kind(k))}</span>`;
   const relShort = (id) => String(id).replace(/^(model|source|ext):/, "");
   // a column whose SQL reads a column its input does not have (removed or renamed upstream)
-  const missingText = (c) => (c.missing || []).map((x) => `<code>${esc(x.ref)}</code> is not a column of ${x.inputs.length ? x.inputs.map((i) => `<b>${esc(relShort(i))}</b>`).join(" / ") : "any of its inputs"}`).join("; ");
-  const brokenNote = (c) => (c && c.missing && c.missing.length ? `<div class="broken-note"><b>Broken lineage.</b> ${missingText(c)}. The column was probably removed or renamed there: this model reads a column that no longer exists${c.deps && c.deps.length ? ", so only part of its lineage is shown" : ""}.</div>` : "");
+  const missingText = (c) => (c.missing || []).map((x) => T("{col} is not a column of {inputs}", { col: `<code>${esc(x.ref)}</code>`, inputs: x.inputs.length ? x.inputs.map((i) => `<b>${esc(relShort(i))}</b>`).join(" / ") : T("any of its inputs") })).join("; ");
+  const brokenNote = (c) => (c && c.missing && c.missing.length ? `<div class="broken-note"><b>${T("Broken lineage.")}</b> ${missingText(c)}. ${c.deps && c.deps.length ? T("The column was probably removed or renamed there: this model reads a column that no longer exists, so only part of its lineage is shown.") : T("The column was probably removed or renamed there: this model reads a column that no longer exists.")}</div>` : "");
   const leaves = (m, c) => result.trace(m, c).leaves;
   const leafChips = (m, c) => { const l = leaves(m, c); return l.length ? l.map((x) => chip(`${x.label}.${x.col}`, x.type === "source" ? "src" : "")).join("") : '<span class="k">-</span>'; };
   const csv = (headers, rows) => X.toCsv(headers, rows, { sep: state.csvSep === "tab" ? "\t" : state.csvSep });
@@ -72,7 +73,7 @@
     for (const e of keep) {
       const text = /\.csv$/i.test(e.path) ? await e.file.slice(0, 8192).text() : await e.file.text();
       out.push({ path: e.path, text });
-      if (++i % 25 === 0) progress.textContent = `Reading files… ${i}/${keep.length}`;
+      if (++i % 25 === 0) progress.textContent = T("Reading files… {i}/{n}", { i, n: keep.length });
     }
     return out;
   }
@@ -96,14 +97,14 @@
     if (!n) { n = document.createElement("div"); n.id = "load-note"; n.setAttribute("role", "status"); $("#view").before(n); }
     n.className = "load-note" + (isError ? " err" : "");
     n.hidden = !text;
-    n.innerHTML = text ? `<span>${esc(text)}${isError ? " The project already open is unchanged." : ""}</span>${isError ? '<button type="button" class="btn ghost" aria-label="Close this message">Close</button>' : ""}` : "";
+    n.innerHTML = text ? `<span>${esc(text)}${isError ? " " + T("The project already open is unchanged.") : ""}</span>${isError ? `<button type="button" class="btn ghost" aria-label="${esc(T("Close this message"))}">${T("Close")}</button>` : ""}` : "";
     const b = n.querySelector("button"); if (b) b.addEventListener("click", () => { n.hidden = true; });
   }
   async function loadFromEntries(entries) {
-    loadNote("Reading files…");
+    loadNote(T("Reading files…"));
     let files;
-    try { files = await readFiles(await expandZips(entries)); } catch (e) { loadNote("Could not read the archive: " + e.message, true); return; }
-    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) { loadNote("No .sql file or manifest.json found. Select the dbt project folder or a .zip of it (the one with dbt_project.yml).", true); return; }
+    try { files = await readFiles(await expandZips(entries)); } catch (e) { loadNote(T("Could not read the archive: ") + Tw(e.message), true); return; }
+    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) { loadNote(T("No .sql file or manifest.json found. Select the dbt project folder or a .zip of it (the one with dbt_project.yml)."), true); return; }
     load(files, entriesLabel(entries));
   }
 
@@ -116,19 +117,22 @@
     $("#welcome").hidden = true; $("#app").hidden = false;
     $("#project-title").textContent = result.project.name;
     const tg = $("#name-toggle"); if (tg) { tg.hidden = !anyAlias(); $("#name-mode").value = state.nameMode; }
-    const st = result.stats; // a project that reads only seeds has no source table: say what it reads instead of "0 source tables"
-    $("#project-meta").innerHTML = [["models", st.models], st.sourceTables || !st.seeds ? ["source tables", st.sourceTables] : null, st.seeds ? ["seeds", st.seeds] : null, ["columns", st.columns]].filter(Boolean).map(([l, n]) => `<span><b>${n}</b>${l}</span>`).join("");
+    paintMeta();
     document.body.classList.add("in-app");
     const share = $("#btn-share"); if (share && !VIEWER) share.hidden = !window.DbtDocAssets;
     buildTabs(); render();
     window.scrollTo(0, 0);
   }
 
+  function paintMeta() {
+    const st = result.stats;
+    $("#project-meta").innerHTML = [["models", st.models], st.sourceTables || !st.seeds ? ["source tables", st.sourceTables] : null, st.seeds ? ["seeds", st.seeds] : null, ["columns", st.columns]].filter(Boolean).map(([l, n]) => `<span><b>${n}</b>${T(l)}</span>`).join("");
+  }
   function load(files, from) {
-    loadNote("Analyzing…");
+    loadNote(T("Analyzing…"));
     setTimeout(() => {
       try { show(Object.assign(P.analyze(files), { loadedFrom: from || "" })); loadNote(""); $("#progress").textContent = ""; }
-      catch (e) { console.error(e); loadNote("Could not analyze this project: " + e.message, true); }
+      catch (e) { console.error(e); loadNote(T("Could not analyze this project: ") + Tw(e.message), true); }
     }, 20);
   }
 
@@ -136,8 +140,8 @@
   function buildTabs() {
     const avail = new Map(TABS.filter(([id]) => !(VIEWER && id === "compare" && !result.diff)));
     $("#tabs").innerHTML = TAB_GROUPS.map(([g, ids]) => {
-      const btns = ids.filter((id) => avail.has(id)).map((id) => `<button class="tab" role="tab" data-tab="${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${avail.get(id)}</button>`).join("");
-      return btns ? `<div class="tabgroup">${g}</div>${btns}` : "";
+      const btns = ids.filter((id) => avail.has(id)).map((id) => `<button class="tab" role="tab" data-tab="${id}"><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${T(avail.get(id))}</button>`).join("");
+      return btns ? `<div class="tabgroup">${T(g)}</div>${btns}` : "";
     }).join("");
   }
   function go(tab, patch) { Object.assign(state, patch || {}, { tab }); render(); }
@@ -158,26 +162,26 @@
   function tagsFreshnessPanel() {
     const s = result.stats, tg = s.tagsCount || {}, fr = s.freshnessByStatus || {};
     const parts = [];
-    if (Object.keys(tg).length) parts.push(`<div class="panel"><h3 style="margin-top:0">Models by tag</h3>${bars(tg)}</div>`);
-    if (result.sources.some((x) => x.freshness || x.freshnessResult)) parts.push(`<div class="panel"><h3 style="margin-top:0">Source freshness</h3><p>Thresholds defined on <b>${s.sourcesWithFreshness || 0}</b> of ${result.sources.length} source tables.</p>${Object.keys(fr).length ? bars(fr) : `<p class="k">${VIEWER ? "No freshness results were loaded." : "Thresholds only. Run <code>dbt source freshness</code> and load the folder with <code>target/sources.json</code> to see the last load time and status of each source."}</p>`}</div>`);
+    if (Object.keys(tg).length) parts.push(`<div class="panel"><h3 style="margin-top:0">${T("Models by tag")}</h3>${bars(tg)}</div>`);
+    if (result.sources.some((x) => x.freshness || x.freshnessResult)) parts.push(`<div class="panel"><h3 style="margin-top:0">${T("Source freshness")}</h3><p>${T("Thresholds defined on {a} of {b} source tables.", { a: `<b>${s.sourcesWithFreshness || 0}</b>`, b: result.sources.length })}</p>${Object.keys(fr).length ? bars(fr) : `<p class="k">${VIEWER ? T("No freshness results were loaded.") : T("Thresholds only. Run <code>dbt source freshness</code> and load the folder with <code>target/sources.json</code> to see the last load time and status of each source.")}</p>`}</div>`);
     return parts.length ? `<div class="grid2" style="margin:12px 0">${parts.join("")}</div>` : "";
   }
   const hasCatalog = () => !!(result.precision && result.precision.catalog);
   function typeNote(cols) {
     const missing = cols.filter((c) => !c.dataType).length;
     if (!missing) return "";
-    if (VIEWER) return `<p class="k" style="margin:4px 0 8px">${missing} column(s) have no type: it was not available when this documentation was generated.</p>`;
-    return `<p class="k" style="margin:4px 0 8px">${missing} column(s) have no type. ${hasCatalog() ? "Types are filled when they come from a cast, a declared data_type, the catalog or a direct copy of a typed column; computed columns without a cast stay empty." : "Types may be incomplete: please run <code>dbt docs generate</code> and load the project folder with its <code>target/</code> folder (catalog.json) to get the real types from your warehouse."}</p>`;
+    if (VIEWER) return `<p class="k" style="margin:4px 0 8px">${T("{n} column(s) have no type: it was not available when this documentation was generated.", { n: missing })}</p>`;
+    return `<p class="k" style="margin:4px 0 8px">${T("{n} column(s) have no type.", { n: missing })} ${hasCatalog() ? T("Types are filled when they come from a cast, a declared data_type, the catalog or a direct copy of a typed column; computed columns without a cast stay empty.") : T("Types may be incomplete: please run <code>dbt docs generate</code> and load the project folder with its <code>target/</code> folder (catalog.json) to get the real types from your warehouse.")}</p>`;
   }
   function precisionBox() {
     const p = result.precision;
-    if (!p || !p.manifest) return VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>Precision tip.</b> <span class="k">This analysis reads your SQL files directly. For exact results (macros resolved, real column types) add <code>target/manifest.json</code> and <code>target/catalog.json</code> to the project folder: run <code>dbt docs generate</code> once, then load the folder again.</span></div>`;
-    return `<div class="panel" style="margin:12px 0"><b>Analysis precision.</b> <span class="k">dbt manifest${p.version ? " (dbt " + esc(p.version) + ")" : ""} used: ${p.compiledModels} model(s) read from dbt's compiled SQL${p.rawModels ? `, ${p.rawModels} from their raw SQL` : ""}. ${p.catalog ? `catalog.json read: ${p.catalogNodes} model/seed/snapshot table(s) and ${p.catalogSources} source table(s); ${p.sourcesTyped} of ${p.sourcesTotal} sources have column types.${p.catalogSources === 0 ? " <b>The catalog contains no source</b>: dbt could not read your source tables (table missing, no permission for the dbt role, or <code>dbt docs generate</code> run with --select)." : ""}` + (typeGaps() ? " Columns still without a type are computed (no cast) or unknown to the warehouse metadata." : "") : "No catalog.json found: types may be incomplete. Please run <code>dbt docs generate</code> to get the real column types and the columns of sources."}</span></div>`;
+    if (!p || !p.manifest) return VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>${T("Precision tip.")}</b> <span class="k">${T("This analysis reads your SQL files directly. For exact results (macros resolved, real column types) add <code>target/manifest.json</code> and <code>target/catalog.json</code> to the project folder: run <code>dbt docs generate</code> once, then load the folder again.")}</span></div>`;
+    return `<div class="panel" style="margin:12px 0"><b>${T("Analysis precision.")}</b> <span class="k">${T("dbt manifest{v} used: {n} model(s) read from dbt's compiled SQL", { v: p.version ? " (dbt " + esc(p.version) + ")" : "", n: p.compiledModels })}${p.rawModels ? T(", {n} from their raw SQL", { n: p.rawModels }) : ""}. ${p.catalog ? T("catalog.json read: {a} model/seed/snapshot table(s) and {b} source table(s); {c} of {d} sources have column types.", { a: p.catalogNodes, b: p.catalogSources, c: p.sourcesTyped, d: p.sourcesTotal }) + (p.catalogSources === 0 ? " " + T("<b>The catalog contains no source</b>: dbt could not read your source tables (table missing, no permission for the dbt role, or <code>dbt docs generate</code> run with --select).") : "") + (typeGaps() ? " " + T("Columns still without a type are computed (no cast) or unknown to the warehouse metadata.") : "") : T("No catalog.json found: types may be incomplete. Please run <code>dbt docs generate</code> to get the real column types and the columns of sources.")}</span></div>`;
   }
   function overview(v) {
     const s = result.stats;
-    const card = (n, l) => `<div class="card"><b>${n}</b><span>${l}</span></div>`;
-    const cov = (label, a, b) => `<div>${esc(label)}: <b>${a}/${b}</b> (${pct(a, b)}%)<div class="meter"><i style="width:${pct(a, b)}%"></i></div></div>`;
+    const card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
+    const cov = (label, a, b) => `<div>${esc(T(label))}: <b>${a}/${b}</b> (${pct(a, b)}%)<div class="meter"><i style="width:${pct(a, b)}%"></i></div></div>`;
     const real = result.models.filter((m) => m.kind !== "seed");
     const warnList = [...result.warnings.map((w) => ["project", w])];
     real.forEach((m) => m.warnings.forEach((w) => warnList.push([m.name, w])));
@@ -188,44 +192,44 @@
         ${card(s.tests, s.tests === 1 ? "test" : "tests")}${card(s.seeds, s.seeds === 1 ? "seed" : "seeds")}${card(s.snapshots, s.snapshots === 1 ? "snapshot" : "snapshots")}${card(s.relationships, "join relationships")}
       </div>
       <div class="grid2">
-        <div class="panel"><h3 style="margin-top:0">Models by layer</h3>${bars(s.byLayer)}<h3>Models by materialization</h3>${bars(s.byMaterialization)}${s.byIncrementalStrategy && Object.keys(s.byIncrementalStrategy).length ? `<h3>Incremental models by strategy</h3>${bars(s.byIncrementalStrategy)}` : ""}</div>
-        <div class="panel"><h3 style="margin-top:0">Documentation coverage</h3>
+        <div class="panel"><h3 style="margin-top:0">${T("Models by layer")}</h3>${bars(s.byLayer)}<h3>${T("Models by materialization")}</h3>${bars(s.byMaterialization)}${s.byIncrementalStrategy && Object.keys(s.byIncrementalStrategy).length ? `<h3>${T("Incremental models by strategy")}</h3>${bars(s.byIncrementalStrategy)}` : ""}</div>
+        <div class="panel"><h3 style="margin-top:0">${T("Documentation coverage")}</h3>
           ${cov("Models with a description", s.modelsDocumented, s.models + s.snapshots)}${cov("Columns with a description", s.columnsDocumented, s.columns)}
           ${cov("Models with at least one test", s.models + s.snapshots - s.modelsWithoutTests.length, s.models + s.snapshots)}
           ${cov("Source tables used", s.sourceTablesUsed, s.sourceTables)}</div>
-        <div class="panel"><h3 style="margin-top:0">Most impactful models (downstream count)</h3>
-          <table><tbody>${s.topDownstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} model${x.n === 1 ? "" : "s"} depend${x.n === 1 ? "s" : ""} on it</td></tr>`).join("") || '<tr><td class="k">No dependencies</td></tr>'}</tbody></table></div>
-        <div class="panel"><h3 style="margin-top:0">Models with the most inputs</h3>
-          <table><tbody>${s.topUpstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${x.n} input${x.n === 1 ? "" : "s"}</td></tr>`).join("")}</tbody></table></div>
+        <div class="panel"><h3 style="margin-top:0">${T("Most impactful models (downstream count)")}</h3>
+          <table><tbody>${s.topDownstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${Tn(x.n, "{n} model depends on it", "{n} models depend on it")}</td></tr>`).join("") || `<tr><td class="k">${T("No dependencies")}</td></tr>`}</tbody></table></div>
+        <div class="panel"><h3 style="margin-top:0">${T("Models with the most inputs")}</h3>
+          <table><tbody>${s.topUpstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${Tn(x.n, "{n} input", "{n} inputs")}</td></tr>`).join("")}</tbody></table></div>
       </div>
       ${precisionBox()}
       ${tagsFreshnessPanel()}
-      ${s.sourceTablesUnused ? `<h3>Source tables declared but not used</h3><p>${result.sources.filter((x) => !x.usedBy.length).map((x) => chip(`${x.source}.${x.table}`, "src")).join("")}</p>` : ""}
-      ${warnList.length ? `<h3>Things to review (${warnList.length})</h3><div class="warnbox"><ul>${warnList.slice(0, 60).map(([m, w]) => `<li>${m === "project" ? "" : `<b>${esc(m)}</b>: `}${esc(w)}</li>`).join("")}</ul>${warnList.length > 60 ? "…" : ""}</div>` : ""}`;
+      ${s.sourceTablesUnused ? `<h3>${T("Source tables declared but not used")}</h3><p>${result.sources.filter((x) => !x.usedBy.length).map((x) => chip(`${x.source}.${x.table}`, "src")).join("")}</p>` : ""}
+      ${warnList.length ? `<h3>${T("Things to review ({n})", { n: warnList.length })}</h3><div class="warnbox"><ul>${warnList.slice(0, 60).map(([m, w]) => `<li>${m === "project" ? "" : `<b>${esc(m)}</b>: `}${esc(Tw(w))}</li>`).join("")}</ul>${warnList.length > 60 ? "…" : ""}</div>` : ""}`;
   }
 
   /* ------------------------------------------------------------- sources */
-  const humanAge = (sec) => { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+  const humanAge = (sec) => { const d = Math.floor(sec / 86400), h = Math.floor((sec % 86400) / 3600), m = Math.floor((sec % 3600) / 60); return d ? T("{d} d {h} h", { d, h }) : h ? `${h} h ${m} min` : `${m} min`; };
   function freshCell(s) {
     const f = s.freshness, r = s.freshnessResult;
     if (!f && !r) return '<span class="k">-</span>';
     const out = [];
-    if (f) out.push(`warn after <b>${esc(f.warnAfter || "-")}</b> · error after <b>${esc(f.errorAfter || "-")}</b>`);
+    if (f) out.push(T("warn after {w} · error after {e}", { w: `<b>${esc(f.warnAfter || "-")}</b>`, e: `<b>${esc(f.errorAfter || "-")}</b>` }));
     const fld = (f && f.loadedAtField) || s.loadedAtField; if (fld) out.push(`loaded_at_field: <code>${esc(fld)}</code>`);
     if (f && f.filter) out.push(`filter: <code>${esc(f.filter)}</code>`);
-    if (r) out.push(`<span class="${r.status === "pass" ? "kind-direct" : r.status === "warn" ? "kind-expression" : "kind-aggregation"}"><b>${esc(r.status || "?")}</b></span>${r.maxLoadedAt ? " · last load " + esc(new Date(r.maxLoadedAt).toLocaleString()) : ""}${r.ageSeconds != null ? " (" + humanAge(r.ageSeconds) + " ago)" : ""}`);
+    if (r) out.push(`<span class="${r.status === "pass" ? "kind-direct" : r.status === "warn" ? "kind-expression" : "kind-aggregation"}"><b>${esc(r.status || "?")}</b></span>${r.maxLoadedAt ? " · " + T("last load") + " " + esc(new Date(r.maxLoadedAt).toLocaleString(I.locale())) : ""}${r.ageSeconds != null ? " (" + T("{age} ago", { age: humanAge(r.ageSeconds) }) + ")" : ""}`);
     return out.join("<br>");
   }
   function sources(v) {
     const pr = result.precision || {};
     const hasFresh = result.sources.some((s) => s.freshness || s.freshnessResult), hasSrcTags = result.sources.some((s) => (s.tags || []).length);
-    const srcNote = result.sources.length && !result.sources.some((s) => s.columns.some((c) => c.dataType)) ? `<div class="panel" style="margin:8px 0"><span class="k">No source column has a type. ${VIEWER ? "It was not available when this documentation was generated." : (pr.catalog ? (pr.catalogSources === 0 ? "catalog.json was read but contains no source: dbt could not describe your source tables (table missing, no permission for the dbt role, or dbt docs generate run with --select)." : "catalog.json has sources, but none matched the sources of this project.") : "Add <code>data_type</code> to the source columns in the YAML, or run <code>dbt docs generate</code> (without --select) and load the folder with its <code>target/</code> folder (catalog.json).")}</span></div>` : "";
+    const srcNote = result.sources.length && !result.sources.some((s) => s.columns.some((c) => c.dataType)) ? `<div class="panel" style="margin:8px 0"><span class="k">${T("No source column has a type.")} ${VIEWER ? T("It was not available when this documentation was generated.") : (pr.catalog ? (pr.catalogSources === 0 ? T("catalog.json was read but contains no source: dbt could not describe your source tables (table missing, no permission for the dbt role, or dbt docs generate run with --select).") : T("catalog.json has sources, but none matched the sources of this project.")) : T("Add <code>data_type</code> to the source columns in the YAML, or run <code>dbt docs generate</code> (without --select) and load the folder with its <code>target/</code> folder (catalog.json)."))}</span></div>` : "";
     const seeds = result.models.filter((m) => m.kind === "seed");
-    if (!result.sources.length) { v.innerHTML = `<div class="panel"><b>No source table is declared in this project.</b><p class="k">${seeds.length ? `Its models read ${plural(seeds.length, "seed")} instead (CSV files loaded by <code>dbt seed</code>): ${seeds.map((m) => modelChip(m.name)).join("")}` : "Its models read no source() table."}</p></div>`; return; }
-    v.innerHTML = `${srcNote}<p class="k">Every source table read by the project, the models that read it and the columns they use. Columns come from your YAML and from the SQL (including columns reached through SELECT *).</p>
-      <div class="tablewrap"><table><thead><tr><th>Source table</th><th>Declared</th><th>Used by models</th><th>Columns used (${result.sources.reduce((a, s) => a + s.usedColumns.length, 0)})</th>${hasFresh ? "<th>Freshness</th>" : ""}${hasSrcTags ? "<th>Tags</th>" : ""}<th>Description</th></tr></thead><tbody>
-      ${result.sources.map((s) => `<tr><td><b>${esc(s.source)}.${esc(s.table)}</b><div class="k">${esc([s.database, s.schema].filter(Boolean).join("."))}</div>${s.identifier && s.identifier.toLowerCase() !== s.table.toLowerCase() ? `<div class="k">table name: <b>${esc(s.identifier)}</b></div>` : ""}${s.seed ? `<div class="k">loaded by seed ${modelChip(s.seed)} (same table name)</div>` : ""}</td><td>${s.declared ? "yes" : '<span class="kind-aggregation">no</span>'}</td>
-      <td>${s.usedBy.map(modelChip).join("") || '<span class="k">unused</span>'}</td><td>${s.usedColumns.map((c) => { const sc = s.columns.find((x) => x.name === c); return chip(sc && sc.dataType ? `${c} · ${sc.dataType}` : c); }).join("") || '<span class="k">-</span>'}${s.columns.length ? `<details style="margin-top:6px"><summary class="k">All known columns (${s.columns.length})${s.columns.some((c) => c.dataType) ? "" : ", no type available"}</summary>${s.columns.map((c) => chip(c.dataType ? `${c.name} · ${c.dataType}` : c.name, s.usedColumns.includes(c.name) ? "src" : "")).join("")}</details>` : ""}</td>${hasFresh ? `<td>${freshCell(s)}</td>` : ""}${hasSrcTags ? `<td>${(s.tags || []).map((t) => chip(t)).join("") || '<span class="k">-</span>'}</td>` : ""}<td>${esc(s.description)}</td></tr>`).join("")}
+    if (!result.sources.length) { v.innerHTML = `<div class="panel"><b>${T("No source table is declared in this project.")}</b><p class="k">${seeds.length ? T("Its models read {seeds} instead (CSV files loaded by <code>dbt seed</code>):", { seeds: plural(seeds.length, "seed") }) + " " + seeds.map((m) => modelChip(m.name)).join("") : T("Its models read no source() table.")}</p></div>`; return; }
+    v.innerHTML = `${srcNote}<p class="k">${T("Every source table read by the project, the models that read it and the columns they use. Columns come from your YAML and from the SQL (including columns reached through SELECT *).")}</p>
+      <div class="tablewrap"><table><thead><tr><th>${T("Source table")}</th><th>${T("Declared")}</th><th>${T("Used by models")}</th><th>${T("Columns used ({n})", { n: result.sources.reduce((a, s) => a + s.usedColumns.length, 0) })}</th>${hasFresh ? `<th>${T("Freshness")}</th>` : ""}${hasSrcTags ? `<th>${T("Tags")}</th>` : ""}<th>${T("Description")}</th></tr></thead><tbody>
+      ${result.sources.map((s) => `<tr><td><b>${esc(s.source)}.${esc(s.table)}</b><div class="k">${esc([s.database, s.schema].filter(Boolean).join("."))}</div>${s.identifier && s.identifier.toLowerCase() !== s.table.toLowerCase() ? `<div class="k">${T("table name:")} <b>${esc(s.identifier)}</b></div>` : ""}${s.seed ? `<div class="k">${T("loaded by seed {seed} (same table name)", { seed: modelChip(s.seed) })}</div>` : ""}</td><td>${s.declared ? T("yes") : `<span class="kind-aggregation">${T("no")}</span>`}</td>
+      <td>${s.usedBy.map(modelChip).join("") || `<span class="k">${T("unused")}</span>`}</td><td>${s.usedColumns.map((c) => { const sc = s.columns.find((x) => x.name === c); return chip(sc && sc.dataType ? `${c} · ${sc.dataType}` : c); }).join("") || '<span class="k">-</span>'}${s.columns.length ? `<details style="margin-top:6px"><summary class="k">${T("All known columns ({n})", { n: s.columns.length })}${s.columns.some((c) => c.dataType) ? "" : T(", no type available")}</summary>${s.columns.map((c) => chip(c.dataType ? `${c.name} · ${c.dataType}` : c.name, s.usedColumns.includes(c.name) ? "src" : "")).join("")}</details>` : ""}</td>${hasFresh ? `<td>${freshCell(s)}</td>` : ""}${hasSrcTags ? `<td>${(s.tags || []).map((t) => chip(t)).join("") || '<span class="k">-</span>'}</td>` : ""}<td>${esc(s.description)}</td></tr>`).join("")}
       </tbody></table></div>`;
   }
 
@@ -245,12 +249,12 @@
     const cur = result.modelMap.get(state.model);
     const m = (cur && list.includes(cur) ? cur : list[0]) || cur; // the detail follows the filters
     v.innerHTML = `<div class="split"><div>
-        <div class="toolbar"><input type="search" id="m-search" placeholder="Search model…" value="${esc(state.search)}" style="flex:1 1 100%;min-width:0" />
-        <select id="m-layer">${layers.map((l) => `<option ${l === state.layer ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>
-        ${allFolders.length > 1 ? `<select id="m-folder" title="Filter by folder"><option value="all">all folders</option>${allFolders.map((f) => `<option value="${esc(f)}" ${f === state.folder ? "selected" : ""}>${esc(f.split("/").length > 1 ? "\u00a0\u00a0".repeat(f.split("/").length - 1) + f.split("/").pop() : f)}</option>`).join("")}</select>` : ""}
-        ${allTags.length ? `<select id="m-tag" title="Filter by tag"><option value="all">all tags</option>${allTags.map((t) => `<option ${t === state.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}</div>
-        <div class="list">${list.map((x) => `<button data-m="${esc(x.name)}" class="${m && x.name === m.name ? "active" : ""}">${esc(x.name)}<small>${x.aliased ? "alias " + esc(x.tableName) + " · " : ""}${x.kind !== "seed" ? "↑" + (x.transitiveUpstream || 0) + " up · ↓" + (x.transitiveDownstream || 0) + " down · " : ""}${esc(x.kind === "model" ? x.layer + " · " + x.materialization + (x.incremental && x.incremental.effective ? " (" + x.incremental.effective + ")" : "") : x.kind)} · ${x.columns.length} cols${x.isFinal ? " · final" : ""}</small></button>`).join("") || '<div class="empty">No model</div>'}</div></div>
-      <div id="m-detail">${m ? modelDetail(m) : '<div class="empty">Select a model</div>'}</div></div>`;
+        <div class="toolbar"><input type="search" id="m-search" placeholder="${esc(T("Search model…"))}" value="${esc(state.search)}" style="flex:1 1 100%;min-width:0" />
+        <select id="m-layer">${layers.map((l) => `<option value="${esc(l)}" ${l === state.layer ? "selected" : ""}>${esc(l === "all" ? T("all") : l)}</option>`).join("")}</select>
+        ${allFolders.length > 1 ? `<select id="m-folder" title="${esc(T("Filter by folder"))}"><option value="all">${T("all folders")}</option>${allFolders.map((f) => `<option value="${esc(f)}" ${f === state.folder ? "selected" : ""}>${esc(f.split("/").length > 1 ? "\u00a0\u00a0".repeat(f.split("/").length - 1) + f.split("/").pop() : f)}</option>`).join("")}</select>` : ""}
+        ${allTags.length ? `<select id="m-tag" title="${esc(T("Filter by tag"))}"><option value="all">${T("all tags")}</option>${allTags.map((t) => `<option value="${esc(t)}" ${t === state.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}</div>
+        <div class="list">${list.map((x) => `<button data-m="${esc(x.name)}" class="${m && x.name === m.name ? "active" : ""}">${esc(x.name)}<small>${x.aliased ? "alias " + esc(x.tableName) + " · " : ""}${x.kind !== "seed" ? "↑" + (x.transitiveUpstream || 0) + " " + T("up") + " · ↓" + (x.transitiveDownstream || 0) + " " + T("down") + " · " : ""}${esc(x.kind === "model" ? x.layer + " · " + x.materialization + (x.incremental && x.incremental.effective ? " (" + x.incremental.effective + ")" : "") : x.kind)} · ${x.columns.length} ${T("cols")}${x.isFinal ? " · " + T("final") : ""}</small></button>`).join("") || `<div class="empty">${T("No model")}</div>`}</div></div>
+      <div id="m-detail">${m ? modelDetail(m) : `<div class="empty">${T("Select a model")}</div>`}</div></div>`;
     $("#m-search").addEventListener("input", (e) => { state.search = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#m-search"); i.focus(); i.setSelectionRange(pos, pos); });
     $("#m-layer").addEventListener("change", (e) => { state.layer = e.target.value; render(); });
     const fd = $("#m-folder"); if (fd) fd.addEventListener("change", (e) => { state.folder = e.target.value; render(); });
@@ -262,18 +266,18 @@
   function modelDetail(m) {
     const inputs = m.upstream.map(modelChip).join("") + m.upstreamSources.map(sourceChip).join("");
     const cols = m.kind === "seed"
-      ? `<table><thead><tr><th>Column</th></tr></thead><tbody>${m.columns.map((c) => `<tr><td>${esc(c.name)}</td></tr>`).join("")}</tbody></table>`
-      : `<div class="tablewrap"><table><thead><tr><th>Column</th><th>Type</th><th>Transformation</th><th>Expression</th><th>Direct parents</th><th>Source columns</th><th>Tests</th><th>Description</th></tr></thead><tbody>
-        ${m.columns.map((c) => `<tr class="click" data-trace="${esc(c.name)}" title="Click to trace this column"><td><b>${esc(c.name)}</b>${c.origin !== "sql" ? ` <span class="pill">${c.origin}</span>` : ""}</td><td title="${esc(c.dataType ? (c.typeOrigin ? "type from: " + c.typeOrigin : "") : "Type not provided")}">${c.dataType ? esc(c.dataType) : '<span class="k">–</span>'}${c.typeOrigin === "inherited" ? ' <span class="k">↑</span>' : ""}</td><td>${kindSpan(c.kind)}</td>
+      ? `<table><thead><tr><th>${T("Column")}</th></tr></thead><tbody>${m.columns.map((c) => `<tr><td>${esc(c.name)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="tablewrap"><table><thead><tr><th>${T("Column")}</th><th>${T("Type")}</th><th>${T("Transformation")}</th><th>${T("Expression")}</th><th>${T("Direct parents")}</th><th>${T("Source columns")}</th><th>${T("Tests")}</th><th>${T("Description")}</th></tr></thead><tbody>
+        ${m.columns.map((c) => `<tr class="click" data-trace="${esc(c.name)}" title="${esc(T("Click to trace this column"))}"><td><b>${esc(c.name)}</b>${c.origin !== "sql" ? ` <span class="pill">${c.origin}</span>` : ""}</td><td title="${esc(c.dataType ? (c.typeOrigin ? T("type from:") + " " + c.typeOrigin : "") : T("Type not provided"))}">${c.dataType ? esc(c.dataType) : '<span class="k">–</span>'}${c.typeOrigin === "inherited" ? ' <span class="k">↑</span>' : ""}</td><td>${kindSpan(c.kind)}</td>
         <td><code>${esc((c.expr || "").slice(0, 140))}</code></td><td>${c.deps.map((d) => chip(depText(d), d.ambiguous ? "warn" : "")).join("") || '<span class="k">-</span>'}</td><td>${leafChips(m.name, c.name)}</td>
         <td>${(c.tests || []).map((t) => chip(t.name)).join("")}</td><td>${esc(c.description)}</td></tr>`).join("")}</tbody></table></div>`;
-    return `<h3 style="margin-top:0">${esc(m.name)} <span class="pill">${esc(m.kind)}</span>${m.layer !== m.kind + "s" ? ` <span class="pill">${esc(m.layer)}</span>` : ""}${m.materialization !== m.kind ? ` <span class="pill">${esc(m.materialization)}</span>` : ""}${m.incremental ? ` <span class="pill" title="incremental_strategy">${esc(m.incremental.effective || "default strategy")}${m.incremental.isDefault && m.incremental.effective ? " (default)" : ""}</span>` : ""}${m.isFinal ? ' <span class="pill" style="color:var(--green)">final</span>' : ""}</h3>
-      <p class="k">${esc(m.path)}</p>${(m.tags || []).length ? `<p style="margin:6px 0">Tags: ${m.tags.map((t) => chip(t)).join("")}</p>` : ""}${tableLine(m)}${incrementalBox(m)}${m.description ? `<p>${esc(m.description)}</p>` : ""}
-      <p><b>Built from</b> <span class="k">(${m.upstream.length + m.upstreamSources.length} direct · ${m.transitiveUpstream || 0} model(s) and ${m.upstreamSourceCount || 0} source table(s) in total)</span>: ${inputs || '<span class="k">0</span>'}<br><b>Used by</b> <span class="k">(${m.downstream.length} direct · ${m.transitiveDownstream || 0} model(s) in total)</span>: ${m.downstream.map(modelChip).join("") || `<span class="k">${m.kind === "seed" ? "0 (no model reads it)" : "0 (final model)"}</span>`}${seedSourceNote(m)}</p>
-      ${m.warnings.length ? `<div class="warnbox"><ul>${m.warnings.map((w) => `<li>${esc(w)}</li>`).join("")}</ul></div>` : ""}
-      <h3>Columns (${m.columns.length})</h3>${typeNote(m.columns)}${cols}
-      ${m.joins.length ? `<h3>How this model joins its inputs</h3><div class="tablewrap"><table><thead><tr><th>Join</th><th>With</th><th>Left side</th><th>Right side</th></tr></thead><tbody>${m.joins.map((j) => `<tr><td>${esc(j.type)}</td><td>${esc(j.table)}</td><td>${esc(j.left.text)}</td><td>${esc(j.right.text)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${m.sql ? `<details><summary>Show SQL</summary><pre>${esc(m.sql)}</pre></details>` : ""}`;
+    return `<h3 style="margin-top:0">${esc(m.name)} <span class="pill">${esc(m.kind)}</span>${m.layer !== m.kind + "s" ? ` <span class="pill">${esc(m.layer)}</span>` : ""}${m.materialization !== m.kind ? ` <span class="pill">${esc(m.materialization)}</span>` : ""}${m.incremental ? ` <span class="pill" title="incremental_strategy">${esc(m.incremental.effective || T("default strategy"))}${m.incremental.isDefault && m.incremental.effective ? " " + T("(default)") : ""}</span>` : ""}${m.isFinal ? ` <span class="pill" style="color:var(--green)">${T("final")}</span>` : ""}</h3>
+      <p class="k">${esc(m.path)}</p>${(m.tags || []).length ? `<p style="margin:6px 0">${T("Tags:")} ${m.tags.map((t) => chip(t)).join("")}</p>` : ""}${tableLine(m)}${incrementalBox(m)}${m.description ? `<p>${esc(m.description)}</p>` : ""}
+      <p><b>${T("Built from")}</b> <span class="k">(${T("{a} direct · {b} model(s) and {c} source table(s) in total", { a: m.upstream.length + m.upstreamSources.length, b: m.transitiveUpstream || 0, c: m.upstreamSourceCount || 0 })})</span>: ${inputs || '<span class="k">0</span>'}<br><b>${T("Used by")}</b> <span class="k">(${T("{a} direct · {b} model(s) in total", { a: m.downstream.length, b: m.transitiveDownstream || 0 })})</span>: ${m.downstream.map(modelChip).join("") || `<span class="k">${m.kind === "seed" ? T("0 (no model reads it)") : T("0 (final model)")}</span>`}${seedSourceNote(m)}</p>
+      ${m.warnings.length ? `<div class="warnbox"><ul>${m.warnings.map((w) => `<li>${esc(Tw(w))}</li>`).join("")}</ul></div>` : ""}
+      <h3>${T("Columns ({n})", { n: m.columns.length })}</h3>${typeNote(m.columns)}${cols}
+      ${m.joins.length ? `<h3>${T("How this model joins its inputs")}</h3><div class="tablewrap"><table><thead><tr><th>${T("Join")}</th><th>${T("With")}</th><th>${T("Left side")}</th><th>${T("Right side")}</th></tr></thead><tbody>${m.joins.map((j) => `<tr><td>${esc(j.type)}</td><td>${esc(j.table)}</td><td>${esc(j.left.text)}</td><td>${esc(j.right.text)}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${m.sql ? `<details><summary>${T("Show SQL")}</summary><pre>${esc(m.sql)}</pre></details>` : ""}`;
   }
 
   const STRATEGY_TEXT = {
@@ -287,14 +291,14 @@
   function tableLine(m) {
     if (m.kind === "seed" && !m.aliased) return "";
     const full = m.relationName || [m.database, m.schema, m.tableName].filter(Boolean).join(".") || m.tableName;
-    return `<p style="margin:6px 0">Table in the warehouse: <code>${esc(full)}</code>${m.aliased ? ` <span class="pill" title="config alias">alias · differs from the model name</span>` : ` <span class="k">(same as the model name)</span>`}${!m.relationName && !m.schema ? ' <span class="k">· schema/database come from your profile and are not known here (add target/manifest.json)</span>' : ""}</p>`;
+    return `<p style="margin:6px 0">${T("Table in the warehouse:")} <code>${esc(full)}</code>${m.aliased ? ` <span class="pill" title="config alias">${T("alias · differs from the model name")}</span>` : ` <span class="k">${T("(same as the model name)")}</span>`}${!m.relationName && !m.schema ? ` <span class="k">· ${T("schema/database come from your profile and are not known here (add target/manifest.json)")}</span>` : ""}</p>`;
   }
   function incrementalBox(m) {
     const i = m.incremental; if (!i) return "";
     const st = i.effective;
-    const what = st ? (STRATEGY_TEXT[st] || "custom or adapter-specific strategy") : "not set in the project, so the adapter's default strategy applies";
+    const what = T(st ? (STRATEGY_TEXT[st] || "custom or adapter-specific strategy") : "not set in the project, so the adapter's default strategy applies");
     const noKey = !m.uniqueKey && (st === "merge" || st === "delete+insert");
-    return `<div class="panel" style="margin:8px 0"><b>Incremental model</b> · strategy: <b>${esc(st || "default")}</b>${i.isDefault && st ? " (not set, adapter default)" : ""} · unique key: <b>${esc(m.uniqueKey || "none")}</b>${i.onSchemaChange ? ` · on_schema_change: <b>${esc(i.onSchemaChange)}</b>` : ""}<br><span class="k">${esc(what)}.${noKey ? " No unique key is set, so this behaves like an append: duplicates are possible." : ""}</span></div>`;
+    return `<div class="panel" style="margin:8px 0"><b>${T("Incremental model")}</b> · ${T("strategy:")} <b>${esc(st || T("default"))}</b>${i.isDefault && st ? " " + T("(not set, adapter default)") : ""} · ${T("unique key:")} <b>${esc(m.uniqueKey || T("none"))}</b>${i.onSchemaChange ? ` · on_schema_change: <b>${esc(i.onSchemaChange)}</b>` : ""}<br><span class="k">${esc(what)}.${noKey ? " " + T("No unique key is set, so this behaves like an append: duplicates are possible.") : ""}</span></div>`;
   }
 
   /* ----------------------------------------------------------- model DAG */
@@ -327,16 +331,16 @@
     result.models.forEach((m) => { if (!keep || keep.has("model:" + m.name)) nodes.push({ id: "model:" + m.name, label: tableMode() ? m.tableName : m.name, sub: m.kind === "seed" ? "seed" : m.layer + " · " + m.materialization, layer: m.kind === "seed" && (m.feedsSources || []).length ? -1 : lays.get(m.name), cls: (m.kind === "seed" ? "n-seed" : m.isFinal ? "n-final" : "") + layCls(m) }); });
     const ids = new Set(nodes.map((n) => n.id));
     const edges = result.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
-    v.innerHTML = `<div class="toolbar"><label>Focus on a model (its upstream and downstream only): <select id="d-focus"><option value="">Whole project</option>${result.models.map((m) => `<option value="${esc(m.name)}" ${m.name === focus ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>
-      <span class="k">Click a node to highlight its lineage, double-click the background to reset.</span></div>
-      <div class="legend"><span><i class="sw" style="background:var(--c-src)"></i>source table</span><span><i class="sw" style="background:var(--c-stg)"></i>staging</span><span><i class="sw" style="background:var(--c-int)"></i>intermediate</span><span><i class="sw" style="background:var(--c-mrt)"></i>marts</span><span><i class="sw" style="background:var(--c-seed)"></i>seed</span><span><b style="border-color:var(--c-mrt)"></b>final model</span></div>
+    v.innerHTML = `<div class="toolbar"><label>${T("Focus on a model (its upstream and downstream only):")} <select id="d-focus"><option value="">${T("Whole project")}</option>${result.models.map((m) => `<option value="${esc(m.name)}" ${m.name === focus ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select></label>
+      <span class="k">${T("Click a node to highlight its lineage, double-click the background to reset.")}</span></div>
+      <div class="legend"><span><i class="sw" style="background:var(--c-src)"></i>${T("source table")}</span><span><i class="sw" style="background:var(--c-stg)"></i>staging</span><span><i class="sw" style="background:var(--c-int)"></i>intermediate</span><span><i class="sw" style="background:var(--c-mrt)"></i>marts</span><span><i class="sw" style="background:var(--c-seed)"></i>seed</span><span><b style="border-color:var(--c-mrt)"></b>${T("final model")}</span></div>
       <div class="graphbox" id="dag-box"></div><p id="dag-info" class="k"></p>`;
     $("#d-focus").addEventListener("change", (e) => { state.dagFocus = e.target.value || null; render(); });
     G.render($("#dag-box"), nodes, edges, {
       selected: focus ? "model:" + focus : null,
       onSelect: (id) => {
         const m = id.startsWith("model:") ? result.modelMap.get(id.slice(6)) : null;
-        $("#dag-info").innerHTML = m ? `<b>${esc(m.name)}</b>: ${m.columns.length} columns · built from ${m.upstream.length + m.upstreamSources.length} input(s) · used by ${m.downstream.length} model(s) · <a class="chip" data-open-model="${esc(m.name)}">open details</a>` : esc(id.replace(/^source:/, ""));
+        $("#dag-info").innerHTML = m ? `<b>${esc(m.name)}</b>: ${T("{a} columns · built from {b} input(s) · used by {c} model(s)", { a: m.columns.length, b: m.upstream.length + m.upstreamSources.length, c: m.downstream.length })} · <a class="chip" data-open-model="${esc(m.name)}">${T("open details")}</a>` : esc(id.replace(/^source:/, ""));
         $("#dag-info").querySelectorAll("[data-open-model]").forEach((a) => a.addEventListener("click", () => go("models", { model: a.dataset.openModel })));
       },
     });
@@ -350,30 +354,32 @@
   const PLAIN = /^(direct|rename)$/;
   const cap = (t) => String(t || "").charAt(0).toUpperCase() + String(t || "").slice(1);
   const oneLine = (t) => esc(String(t || "").replace(/\s+/g, " ").trim());
-  const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
+  const plural = (n, w) => Tn(n, "{n} " + w, "{n} " + w + "s");
+  const kindLabel = (k) => (KIND_LABEL[k] ? T(KIND_LABEL[k]) : k);
+  const kindVerb = (k) => (KIND_VERB[k] ? T(KIND_VERB[k]) : k);
 
   const depLabel = (d) => `${String(d.rel).replace(/^(source|model|seed):/, "")}.${d.col}`;
   /* what happens inside a model before the column leaves it: alternatives of a UNION, or an inner calculation, each with the columns it reads */
   function innerHtml(inner) {
     if (!inner || !inner.length) return "";
-    const used = (deps) => { const l = [...new Set(deps.map(depLabel))]; return l.length ? `<div class="br-uses"><span class="k">reads</span> ${l.map((x) => chip(x, "src")).join("")}</div>` : `<div class="br-uses k">reads no column</div>`; };
+    const used = (deps) => { const l = [...new Set(deps.map(depLabel))]; return l.length ? `<div class="br-uses"><span class="k">${T("reads")}</span> ${l.map((x) => chip(x, "src")).join("")}</div>` : `<div class="br-uses k">${T("reads no column")}</div>`; };
     return inner.map((c) => c.branches && c.branches.length > 1
-      ? `<div class="jn-inner"><p class="k">This step reads <code>${esc(c.name)}</code>, built inside the model from <b>${c.branches.length} alternative queries</b> (UNION): each row comes from one of them.</p><ol class="branches">${c.branches.map((b) => `<li><pre class="jn-code">${oneLine(b.expr)}</pre>${used(b.deps || [])}</li>`).join("")}</ol></div>`
-      : `<div class="jn-inner"><p class="k">This step reads <code>${esc(c.name)}</code>, calculated inside the model as:</p><pre class="jn-code">${oneLine(c.expr)}</pre></div>`).join("");
+      ? `<div class="jn-inner"><p class="k">${T("This step reads {col}, built inside the model from {n} alternative queries (UNION): each row comes from one of them.", { col: `<code>${esc(c.name)}</code>`, n: `<b>${c.branches.length}</b>` })}</p><ol class="branches">${c.branches.map((b) => `<li><pre class="jn-code">${oneLine(b.expr)}</pre>${used(b.deps || [])}</li>`).join("")}</ol></div>`
+      : `<div class="jn-inner"><p class="k">${T("This step reads {col}, calculated inside the model as:", { col: `<code>${esc(c.name)}</code>` })}</p><pre class="jn-code">${oneLine(c.expr)}</pre></div>`).join("");
   }
   function stepLi(x, prevCol, showType) {
     const isSrc = x.nodeType === "source", m = isSrc ? null : result.modelMap.get(x.table);
     const cls = isSrc ? "lay-source" : layCls(m).trim();
-    const layer = isSrc ? "Source table" : m ? cap(m.layer) + (m.isFinal ? " (final)" : "") : "";
+    const layer = isSrc ? T("Source table") : m ? cap(m.layer) + (m.isFinal ? " " + T("(final)") : "") : "";
     const kind = x.kind || "direct";
     let what = "";
     if (x.nodeType === "model") {
-      what = kind === "rename" ? `<span class="kbadge kind-rename">Renamed</span> ${prevCol ? `<span class="k">from</span> <code>${esc(prevCol)}</code> ` : ""}<span class="k">to</span> <code>${esc(x.col)}</code>`
-        : `<span class="kbadge kind-${esc(kind)}">${esc(KIND_VERB[kind] || kind)}</span>`;
+      what = kind === "rename" ? `<span class="kbadge kind-rename">${T("Renamed")}</span> ${prevCol ? `<span class="k">${T("from")}</span> <code>${esc(prevCol)}</code> ` : ""}<span class="k">${T("to")}</span> <code>${esc(x.col)}</code>`
+        : `<span class="kbadge kind-${esc(kind)}">${esc(kindVerb(kind))}</span>`;
       if (!PLAIN.test(kind) && x.expr) what += `<pre class="jn-code">${oneLine(x.expr)}</pre>`;
     }
     const col = m && m.columns.find((c) => c.name === x.col), desc = col && col.description && !/\{\{|\{%/.test(col.description) ? `<p class="jn-desc">${esc(col.description)}</p>` : "";
-    const type = showType ? (x.type ? `<span class="st-type">${esc(x.type)}</span>` : `<span class="st-type na" title="Type not provided: no cast, no declared data_type, and not in catalog.json">type n/a</span>`) : "";
+    const type = showType ? (x.type ? `<span class="st-type">${esc(x.type)}</span>` : `<span class="st-type na" title="${esc(T("Type not provided: no cast, no declared data_type, and not in catalog.json"))}">${T("type n/a")}</span>`) : "";
     return `<li class="jn ${cls}"><div class="jn-head"><span class="jn-tab">${esc(tableMode() ? x.tableName : x.table)}</span><b class="jn-col">${esc(x.col)}</b>${type}<span class="jn-layer">${esc(layer)}</span></div>${what ? `<div class="jn-what">${what}</div>` : ""}${innerHtml(x.inner)}${desc}</li>`;
   }
   function journeyOf(r) {
@@ -385,7 +391,7 @@
     const by = new Map();
     real.forEach((r) => { const x = r.steps[0], t = tableMode() ? x.tableName : x.table; if (!by.has(t)) by.set(t, new Set()); by.get(t).add(x.col); });
     const n = real.length;
-    return `<li class="jn lay-source"><div class="jn-head"><b class="jn-col">${n === 1 ? "Source column" : `${n} source columns`}</b><span class="jn-layer">Source table${by.size > 1 ? "s" : ""}</span></div><div class="jn-inputs">${[...by].map(([t, cols]) => `<div><span class="jn-tab">${esc(t)}</span> ${[...cols].map((c) => chip(c, "src")).join("")}</div>`).join("")}</div></li>`;
+    return `<li class="jn lay-source"><div class="jn-head"><b class="jn-col">${n === 1 ? T("Source column") : T("{n} source columns", { n })}</b><span class="jn-layer">${by.size > 1 ? T("Source tables") : T("Source table")}</span></div><div class="jn-inputs">${[...by].map(([t, cols]) => `<div><span class="jn-tab">${esc(t)}</span> ${[...cols].map((c) => chip(c, "src")).join("")}</div>`).join("")}</div></li>`;
   }
   function chainHtml(real) {
     const showType = real.some((r) => r.steps.some((x) => x.type));
@@ -407,47 +413,48 @@
     }));
     comps.sort((a, b) => a.dist - b.dist); // the computation closest to the target first: it defines the column
     if (!real.length && first.transformations && !PLAIN.test(first.transformations)) comps.push({ dist: 0, table: first.model, tableName: first.model, col: first.column, kind: first.transformations, expr: first.expression });
-    const head = `<h3>Where <code>${esc(target)}</code> comes from</h3>`;
+    const head = `<h3>${T("Where {col} comes from", { col: `<code>${esc(target)}</code>` })}</h3>`;
     if (!real.length && col && col.missing && col.missing.length) return `${head}${brokenNote(col)}`;
-    if (!comps.length && !real.length) return `${head}<div class="panel calc-none"><b>No source column could be traced for <code>${esc(target)}</code>.</b><p class="k" style="margin:6px 0 0">${first.expression ? `Its definition is <code>${oneLine(first.expression)}</code>. ` : ""}It may come from a table that is not in this project, an unresolved macro or a <code>select *</code> on an unknown table.</p></div>`;
+    if (!comps.length && !real.length) return `${head}<div class="panel calc-none"><b>${T("No source column could be traced for {col}.", { col: `<code>${esc(target)}</code>` })}</b><p class="k" style="margin:6px 0 0">${first.expression ? T("Its definition is {expr}.", { expr: `<code>${oneLine(first.expression)}</code>` }) + " " : ""}${T("It may come from a table that is not in this project, an unresolved macro or a <code>select *</code> on an unknown table.")}</p></div>`;
 
     const lbl = (r) => `${tableMode() ? r.sourceTableName : r.sourceTable}.${r.sourceColumn}`;
     const srcs = [...new Set(real.filter((r) => r.sourceTable).map(lbl))];
     const crossed = new Set(); real.forEach((r) => r.steps.forEach((x) => { if (x.nodeType === "model" && x.table !== first.model) crossed.add(x.table); }));
     const renames = Math.max(0, ...real.map((r) => r.steps.filter((x, k) => k > 0 && x.kind === "rename").length));
-    const via = crossed.size ? ` after passing through ${plural(crossed.size, "model")}` : "";
+    const via = crossed.size ? " " + T("after passing through {models}", { models: plural(crossed.size, "model") }) : "";
     const sig = (r) => r.steps.slice(1).map((x) => [x.table, x.col, x.kind, x.expr].join("|")).join(">");
     const shared = real.length > 0 && real.every((r) => sig(r) === sig(real[0]));
-    const chainWords = (r) => r.steps.slice(1).map((x) => { const b = x.inner && x.inner.find((c) => c.branches && c.branches.length > 1); return `<b>${esc(tableMode() ? x.tableName : x.table)}</b> (${b ? `a union of ${b.branches.length} queries` : esc((x.kind === "rename" ? "renamed" : !x.kind || x.kind === "direct" ? "copied" : (KIND_VERB[x.kind] || x.kind).toLowerCase()))})`; }).join(" → ");
+    const chainWords = (r) => r.steps.slice(1).map((x) => { const b = x.inner && x.inner.find((c) => c.branches && c.branches.length > 1); return `<b>${esc(tableMode() ? x.tableName : x.table)}</b> (${b ? T("a union of {n} queries", { n: b.branches.length }) : esc((x.kind === "rename" ? T("renamed") : !x.kind || x.kind === "direct" ? T("copied") : kindVerb(x.kind).toLowerCase()))})`; }).join(" → ");
     let lead;
-    if (comps.length && !srcs.length) lead = `<b>${esc(first.column)}</b> is generated in <b>${esc(comps[0].tableName || comps[0].table)}</b> (${esc((KIND_LABEL[comps[0].kind] || comps[0].kind).toLowerCase())}). It does not copy any source column.`;
-    else if (comps.length) lead = `<b>${esc(first.column)}</b> is computed in <b>${esc(tableMode() ? comps[0].tableName : comps[0].table)}</b> (${esc((KIND_LABEL[comps[0].kind] || comps[0].kind).toLowerCase())}) from ${plural(srcs.length, "source column")}${via}.`;
-    else if (srcs.length === 1) lead = `<b>${esc(first.column)}</b> is a copy of <code>${esc(srcs[0])}</code>${renames ? `, renamed ${plural(renames, "time")}` : ", with the same name"}${via}. No calculation is applied.`;
-    else lead = `<b>${esc(first.column)}</b> is a copy of ${plural(srcs.length, "source column")} (no calculation is applied)${via}.`;
+    const colB = `<b>${esc(first.column)}</b>`;
+    if (comps.length && !srcs.length) lead = T("{col} is generated in {model} ({kind}). It does not copy any source column.", { col: colB, model: `<b>${esc(comps[0].tableName || comps[0].table)}</b>`, kind: esc(kindLabel(comps[0].kind).toLowerCase()) });
+    else if (comps.length) lead = T("{col} is computed in {model} ({kind}) from {srcs}{via}.", { col: colB, model: `<b>${esc(tableMode() ? comps[0].tableName : comps[0].table)}</b>`, kind: esc(kindLabel(comps[0].kind).toLowerCase()), srcs: plural(srcs.length, "source column"), via });
+    else if (srcs.length === 1) lead = T("{col} is a copy of {src}{how}{via}. No calculation is applied.", { col: colB, src: `<code>${esc(srcs[0])}</code>`, how: renames ? T(", renamed {times}", { times: plural(renames, "time") }) : T(", with the same name"), via });
+    else lead = T("{col} is a copy of {srcs} (no calculation is applied){via}.", { col: colB, srcs: plural(srcs.length, "source column"), via });
 
-    if (shared && (comps.length || real[0].steps.length > 2)) lead = `<b>${esc(first.column)}</b> starts from ${plural(srcs.length, "source column")} and goes through ${plural(real[0].steps.length - 1, "model")}: ${chainWords(real[0])}.`;
-    if (shared) return `${head}<p class="lead">${lead}</p><p class="k route-help">Read from top to bottom. Each step says what the model does to the column, with the code.</p>${chainHtml(real)}`;
+    if (shared && (comps.length || real[0].steps.length > 2)) lead = T("{col} starts from {srcs} and goes through {models}: {chain}.", { col: colB, srcs: plural(srcs.length, "source column"), models: plural(real[0].steps.length - 1, "model"), chain: chainWords(real[0]) });
+    if (shared) return `${head}<p class="lead">${lead}</p><p class="k route-help">${T("Read from top to bottom. Each step says what the model does to the column, with the code.")}</p>${chainHtml(real)}`;
     let calc = "";
     if (comps.length) {
-      const stepHtml = (x) => `<div class="calc-step"><div class="calc-top"><span class="kbadge kind-${esc(x.kind)}">${esc(KIND_LABEL[x.kind] || x.kind)}</span><span class="k">in <b>${esc(tableMode() ? x.tableName : x.table)}</b>, column <b>${esc(x.col)}</b></span></div>${x.expr ? `<pre class="calc-code">${oneLine(x.expr)}</pre>` : ""}</div>`;
+      const stepHtml = (x) => `<div class="calc-step"><div class="calc-top"><span class="kbadge kind-${esc(x.kind)}">${esc(kindLabel(x.kind))}</span><span class="k">${T("in {model}, column {col}", { model: `<b>${esc(tableMode() ? x.tableName : x.table)}</b>`, col: `<b>${esc(x.col)}</b>` })}</span></div>${x.expr ? `<pre class="calc-code">${oneLine(x.expr)}</pre>` : ""}</div>`;
       const earlier = comps.slice(1);
-      const inputs = srcs.length ? `<div class="calc-in"><b>Source columns it uses (${srcs.length})</b><div>${srcs.slice(0, 12).map((l) => chip(l, "src")).join("")}${srcs.length > 12 ? `<span class="k">+ ${srcs.length - 12} more</span>` : ""}</div></div>` : "";
-      calc = `<div class="panel calc"><b>How it is calculated</b>${stepHtml(comps[0])}${inputs}</div>`;
+      const inputs = srcs.length ? `<div class="calc-in"><b>${T("Source columns it uses ({n})", { n: srcs.length })}</b><div>${srcs.slice(0, 12).map((l) => chip(l, "src")).join("")}${srcs.length > 12 ? `<span class="k">${T("+ {n} more", { n: srcs.length - 12 })}</span>` : ""}</div></div>` : "";
+      calc = `<div class="panel calc"><b>${T("How it is calculated")}</b>${stepHtml(comps[0])}${inputs}</div>`;
     }
-    const short = (r) => [...new Set(r.steps.slice(1).map((x) => (x.kind === "rename" ? "renamed" : !x.kind || x.kind === "direct" ? "copied" : (KIND_VERB[x.kind] || x.kind).toLowerCase())))].join(", ");
+    const short = (r) => [...new Set(r.steps.slice(1).map((x) => (x.kind === "rename" ? T("renamed") : !x.kind || x.kind === "direct" ? T("copied") : kindVerb(x.kind).toLowerCase())))].join(", ");
     // the source columns are inputs of the calculation, they do not "become" the result: each journey stops at the input of the calculation
     const cmp = comps[0], isCmp = (x) => cmp && x.table === cmp.table && x.col === cmp.col;
     const upTo = (r) => { const i = r.steps.findIndex(isCmp); return i > 0 ? r.steps.slice(0, i) : r.steps; };
     const tails = [...new Set(real.map((r) => { const i = r.steps.findIndex(isCmp); return i >= 0 ? r.steps.slice(i + 1).map((x) => `<b>${esc(tableMode() ? x.tableName : x.table)}</b>`).join(" → ") : ""; }))].filter(Boolean);
-    if (calc && tails.length === 1) calc = calc.replace(/<\/div>$/, `<p class="calc-tail k">After the calculation, the column is passed on through ${tails[0]}.</p></div>`);
-    const journeys = real.length ? `<h4 class="jn-title">How each source column reaches the calculation (${real.length})</h4><p class="k route-help">A source column is one of the inputs of the calculation above, it does not become the result by itself. Open one to see how it is prepared before it is used.</p>
-      ${real.map((r) => { const up = upTo(r), input = up[up.length - 1], pre = up.length - 1; return `<details class="jrn" ${real.length <= 3 ? "open" : ""}><summary>${chip(lbl(r), "src")}<span class="k">${pre ? "is prepared as" : "is read directly as"}</span> <b>${esc(input.col)}</b><span class="k">in the calculation</span>${pre ? `<span class="k jrn-short">${plural(pre, "step")}: ${esc(short({ steps: up }))}</span>` : ""}</summary>${journeyOf({ steps: up })}</details>`; }).join("")}` : "";
+    if (calc && tails.length === 1) calc = calc.replace(/<\/div>$/, `<p class="calc-tail k">${T("After the calculation, the column is passed on through {tail}.", { tail: tails[0] })}</p></div>`);
+    const journeys = real.length ? `<h4 class="jn-title">${T("How each source column reaches the calculation ({n})", { n: real.length })}</h4><p class="k route-help">${T("A source column is one of the inputs of the calculation above, it does not become the result by itself. Open one to see how it is prepared before it is used.")}</p>
+      ${real.map((r) => { const up = upTo(r), input = up[up.length - 1], pre = up.length - 1; return `<details class="jrn" ${real.length <= 3 ? "open" : ""}><summary>${chip(lbl(r), "src")}<span class="k">${pre ? T("is prepared as") : T("is read directly as")}</span> <b>${esc(input.col)}</b><span class="k">${T("in the calculation")}</span>${pre ? `<span class="k jrn-short">${plural(pre, "step")}: ${esc(short({ steps: up }))}</span>` : ""}</summary>${journeyOf({ steps: up })}</details>`; }).join("")}` : "";
     return `${head}<p class="lead">${lead}</p>${calc}${journeys}`;
   }
   function noColumns(m) { // why a model shows no column, and what to add to see them
     const ins = m.upstream.concat((m.upstreamSources || []).map(relShort));
-    if (m.hasStar) return `<b>The columns of ${esc(m.name)} are not known.</b> It is a <code>select *</code> on ${ins.length ? ins.map((x) => `<b>${esc(x)}</b>`).join(", ") : "a table"} whose columns are not declared. To list and trace them, add <code>target/catalog.json</code> (run <code>dbt docs generate</code>) to the project, or declare the columns in a YAML file.`;
-    return `<b>${esc(m.name)} has no column</b> that could be read from its SQL or its YAML.`;
+    if (m.hasStar) return `<b>${T("The columns of {model} are not known.", { model: esc(m.name) })}</b> ${T("It is a <code>select *</code> on {inputs} whose columns are not declared. To list and trace them, add <code>target/catalog.json</code> (run <code>dbt docs generate</code>) to the project, or declare the columns in a YAML file.", { inputs: ins.length ? ins.map((x) => `<b>${esc(x)}</b>`).join(", ") : T("a table") })}`;
+    return T("{model} has no column that could be read from its SQL or its YAML.", { model: `<b>${esc(m.name)}</b>` });
   }
   function column(v) {
     const real = result.models.filter((m) => m.kind !== "seed");
@@ -455,12 +462,12 @@
     const firstWithCols = ordered.find((x) => x.columns.length) || ordered[0]; // open on a model that has columns to trace
     if (!state.model || !result.modelMap.has(state.model) || result.modelMap.get(state.model).kind === "seed") state.model = firstWithCols && firstWithCols.name;
     const m = result.modelMap.get(state.model);
-    if (!m) { v.innerHTML = '<div class="empty">No model to trace.</div>'; return; }
+    if (!m) { v.innerHTML = `<div class="empty">${T("No model to trace.")}</div>`; return; }
     if (!state.column || !m.columns.some((c) => c.name === state.column)) state.column = m.columns[0] && m.columns[0].name;
-    v.innerHTML = `<div class="toolbar"><label>Model <select id="c-model">${ordered.map((x) => `<option value="${esc(x.name)}" ${x.name === m.name ? "selected" : ""}>${esc(x.name)}${x.isFinal ? " (final)" : ""}</option>`).join("")}</select></label>
-      <label>Column <select id="c-col">${m.columns.map((c) => `<option ${c.name === state.column ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
-      <label>Show <select id="c-view"><option value="names" ${state.lineageView !== "types" ? "selected" : ""}>Column names</option><option value="types" ${state.lineageView === "types" ? "selected" : ""}>Data types</option></select></label>
-      <span class="k">${state.lineageView === "types" ? "Each box is a column, labelled with its type. Yellow outline: the type changes at this step. Faded: type unknown (not declared, no cast, not in the catalog)." : "Left: raw source columns. Right: the selected column. Dashed arrows: ambiguous (the column exists in several inputs)."}</span></div>
+    v.innerHTML = `<div class="toolbar"><label>${T("Model")} <select id="c-model">${ordered.map((x) => `<option value="${esc(x.name)}" ${x.name === m.name ? "selected" : ""}>${esc(x.name)}${x.isFinal ? " " + T("(final)") : ""}</option>`).join("")}</select></label>
+      <label>${T("Column")} <select id="c-col">${m.columns.map((c) => `<option value="${esc(c.name)}" ${c.name === state.column ? "selected" : ""}>${esc(c.name)}</option>`).join("")}</select></label>
+      <label>${T("Show")} <select id="c-view"><option value="names" ${state.lineageView !== "types" ? "selected" : ""}>${T("Column names")}</option><option value="types" ${state.lineageView === "types" ? "selected" : ""}>${T("Data types")}</option></select></label>
+      <span class="k">${state.lineageView === "types" ? T("Each box is a column, labelled with its type. Yellow outline: the type changes at this step. Faded: type unknown (not declared, no cast, not in the catalog).") : T("Left: raw source columns. Right: the selected column. Dashed arrows: ambiguous (the column exists in several inputs).")}</span></div>
       <div id="c-summary"></div><div class="graphbox" id="c-box"></div><div id="c-paths"></div>`;
     $("#c-model").addEventListener("change", (e) => { state.model = e.target.value; state.column = null; render(); });
     $("#c-col").addEventListener("change", (e) => { state.column = e.target.value; render(); });
@@ -475,14 +482,14 @@
     const nodes = t.nodes.map((n) => {
       const base = (n.type === "source" ? "n-source" : n.type === "seed" ? "n-seed" : n.id === t.root ? "n-final" : "") + (n.type === "model" || n.type === "seed" ? layCls(result.modelMap.get(n.label)) : "");
       const extra = typeView ? (changed(n) ? " n-typechg" : n.dataType ? "" : " n-typeunk") : "";
-      const sub = n.rows ? "all rows (count)" : n.col;
-      return { id: n.id, label: typeView ? (n.dataType || "type unknown") : nodeName(n), sub: typeView ? `${nodeName(n)}.${sub}` : sub + (n.dataType ? " · " + n.dataType : ""), layer: n.layer, cls: base + extra + (n.missing ? " n-broken" : ""), title: `${nodeName(n)}.${n.col}${n.dataType ? " : " + n.dataType : ""}${n.expr ? "\n" + n.expr : ""}` };
+      const sub = n.rows ? T("all rows (count)") : n.col;
+      return { id: n.id, label: typeView ? (n.dataType || T("type unknown")) : nodeName(n), sub: typeView ? `${nodeName(n)}.${sub}` : sub + (n.dataType ? " · " + n.dataType : ""), layer: n.layer, cls: base + extra + (n.missing ? " n-broken" : ""), title: `${nodeName(n)}.${n.col}${n.dataType ? " : " + n.dataType : ""}${n.expr ? "\n" + n.expr : ""}` };
     });
     const colLeaves = t.leaves.filter((l) => !l.rows), rowLeaves = t.leaves.filter((l) => l.rows);
-    const noneWhy = col.missing && col.missing.length ? "none: the column it reads was not found (see above)" : rowLeaves.length ? "none" : "none (constant or unresolved)";
+    const noneWhy = T(col.missing && col.missing.length ? "none: the column it reads was not found (see above)" : rowLeaves.length ? "none" : "none (constant or unresolved)");
     $("#c-summary").innerHTML = `<div class="panel" style="margin-bottom:12px"><b>${esc(m.name)}.${esc(state.column)}</b> ${kindSpan(col.kind)} ${col.dataType ? chip(col.dataType) : ""}<br>
-      ${col.expr ? `<code>${esc(col.expr)}</code><br>` : ""}${brokenNote(col)}<span class="k">Comes from ${colLeaves.length} source column(s):</span> ${colLeaves.map((l) => chip(`${nodeName(l)}.${l.col}${l.dataType ? " · " + l.dataType : ""}`, l.type === "source" ? "src" : "")).join("") || `<span class="k">${noneWhy}</span>`}
-      ${rowLeaves.length ? `<br><span class="k">Counts the rows of ${plural(rowLeaves.length, "source table")}:</span> ${rowLeaves.map((l) => chip(nodeName(l), l.type === "source" ? "src" : "")).join("")}` : ""}</div>`;
+      ${col.expr ? `<code>${esc(col.expr)}</code><br>` : ""}${brokenNote(col)}<span class="k">${T("Comes from {n} source column(s):", { n: colLeaves.length })}</span> ${colLeaves.map((l) => chip(`${nodeName(l)}.${l.col}${l.dataType ? " · " + l.dataType : ""}`, l.type === "source" ? "src" : "")).join("") || `<span class="k">${noneWhy}</span>`}
+      ${rowLeaves.length ? `<br><span class="k">${T("Counts the rows of {tables}:", { tables: plural(rowLeaves.length, "source table") })}</span> ${rowLeaves.map((l) => chip(nodeName(l), l.type === "source" ? "src" : "")).join("")}` : ""}</div>`;
     G.render($("#c-box"), nodes, t.edges, { selected: t.root, width: 210 });
 
     const rows = P.lineageRows({ ...result, models: [m] }, false).filter((r) => r.column === state.column);
@@ -495,13 +502,13 @@
     const rows = P.lineageRows(result, true);
     const q = (state.fsearch || "").toLowerCase(), fm = state.fmodel || "all";
     const filtered = rows.filter((r) => (fm === "all" || r.model === fm) && (!q || (r.model + " " + r.column + " " + r.sourceTable + " " + r.sourceColumn + " " + r.path).toLowerCase().includes(q)));
-    v.innerHTML = `<p class="k">For each column of the <b>final models</b> (models nothing else depends on): the raw source columns it is built from. Type a source column name in the search to run an <b>impact analysis</b> (which final columns would change).</p>
-      <div class="toolbar"><select id="f-model"><option value="all">All final models (${finals.length})</option>${finals.map((m) => `<option ${m.name === fm ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
-      <input type="search" id="f-search" placeholder="Search model, column, source column…" value="${esc(state.fsearch || "")}" style="min-width:300px" />
-      <button class="btn ghost" id="f-csv" type="button">Download CSV</button><span class="k">${filtered.length} row(s)</span></div>
-      <div class="tablewrap"><table><thead><tr><th>Final model</th><th>Column</th><th>Source column</th><th>Path</th><th>Transformations</th></tr></thead><tbody>
+    v.innerHTML = `<p class="k">${T("For each column of the <b>final models</b> (models nothing else depends on): the raw source columns it is built from. Type a source column name in the search to run an <b>impact analysis</b> (which final columns would change).")}</p>
+      <div class="toolbar"><select id="f-model"><option value="all">${T("All final models ({n})", { n: finals.length })}</option>${finals.map((m) => `<option value="${esc(m.name)}" ${m.name === fm ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>
+      <input type="search" id="f-search" placeholder="${esc(T("Search model, column, source column…"))}" value="${esc(state.fsearch || "")}" style="min-width:300px" />
+      <button class="btn ghost" id="f-csv" type="button">${T("Download CSV")}</button><span class="k">${T("{n} row(s)", { n: filtered.length })}</span></div>
+      <div class="tablewrap"><table><thead><tr><th>${T("Final model")}</th><th>${T("Column")}</th><th>${T("Source column")}</th><th>${T("Path")}</th><th>${T("Transformations")}</th></tr></thead><tbody>
       ${filtered.slice(0, 1500).map((r) => `<tr><td>${modelChip(r.model)}</td><td><a class="chip" data-trace-model="${esc(r.model)}" data-trace-col="${esc(r.column)}">${esc(r.column)}</a></td><td>${r.sourceTable ? chip(`${tableMode() ? r.sourceTableName : r.sourceTable}.${r.sourceColumn}`, "src") : '<span class="k">-</span>'}</td><td><code>${esc(tableMode() ? r.tablePath : r.path)}</code></td><td>${esc(r.transformations)}</td></tr>`).join("")}
-      </tbody></table></div>${filtered.length > 1500 ? '<p class="k">Showing the first 1500 rows. Use the filters or download the CSV.</p>' : ""}`;
+      </tbody></table></div>${filtered.length > 1500 ? `<p class="k">${T("Showing the first 1500 rows. Use the filters or download the CSV.")}</p>` : ""}`;
     $("#f-model").addEventListener("change", (e) => { state.fmodel = e.target.value; render(); });
     $("#f-search").addEventListener("input", (e) => { state.fsearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#f-search"); i.focus(); i.setSelectionRange(pos, pos); });
     $("#f-csv").addEventListener("click", () => download("column_lineage_final_models.csv", csv(X.LINEAGE_HEADERS, filtered)));
@@ -512,11 +519,11 @@
   function relations(v) {
     const q = (state.rsearch || "").toLowerCase();
     const rows = result.relationships.filter((r) => !q || JSON.stringify(r).toLowerCase().includes(q));
-    v.innerHTML = `<p class="k">How models are linked: <b>joins</b> found in the SQL (with the columns on each side, resolved back to the models or sources they come from) and <b>relationships tests</b> declared in YAML.</p>
-      <div class="toolbar"><input type="search" id="r-search" placeholder="Filter…" value="${esc(state.rsearch || "")}" /><span class="k">${rows.length} relationship(s)</span></div>
-      <div class="tablewrap"><table><thead><tr><th>Model</th><th>Kind</th><th>Join type</th><th>Joined with</th><th>Left column(s)</th><th></th><th>Right column(s)</th></tr></thead><tbody>
-      ${rows.map((r) => `<tr><td>${modelChip(r.model)}</td><td>${r.kind === "test" ? "yaml test" : "SQL join"}</td><td>${esc(r.joinType)}</td><td>${esc(r.joinedTable)}</td><td>${r.left.map((x) => chip(x)).join("")}</td><td>=</td><td>${r.right.map((x) => chip(x)).join("")}</td></tr>`).join("")}</tbody></table></div>
-      <h3>Dependency list (ref / source)</h3><div class="tablewrap"><table><thead><tr><th>Model</th><th>Reads from models</th><th>Reads from sources</th></tr></thead><tbody>
+    v.innerHTML = `<p class="k">${T("How models are linked: <b>joins</b> found in the SQL (with the columns on each side, resolved back to the models or sources they come from) and <b>relationships tests</b> declared in YAML.")}</p>
+      <div class="toolbar"><input type="search" id="r-search" placeholder="${esc(T("Filter…"))}" value="${esc(state.rsearch || "")}" /><span class="k">${T("{n} relationship(s)", { n: rows.length })}</span></div>
+      <div class="tablewrap"><table><thead><tr><th>${T("Model")}</th><th>${T("Kind")}</th><th>${T("Join type")}</th><th>${T("Joined with")}</th><th>${T("Left column(s)")}</th><th></th><th>${T("Right column(s)")}</th></tr></thead><tbody>
+      ${rows.map((r) => `<tr><td>${modelChip(r.model)}</td><td>${r.kind === "test" ? T("yaml test") : T("SQL join")}</td><td>${esc(r.joinType)}</td><td>${esc(r.joinedTable)}</td><td>${r.left.map((x) => chip(x)).join("")}</td><td>=</td><td>${r.right.map((x) => chip(x)).join("")}</td></tr>`).join("")}</tbody></table></div>
+      <h3>${T("Dependency list (ref / source)")}</h3><div class="tablewrap"><table><thead><tr><th>${T("Model")}</th><th>${T("Reads from models")}</th><th>${T("Reads from sources")}</th></tr></thead><tbody>
       ${result.models.map((m) => `<tr><td>${modelChip(m.name)}</td><td>${m.upstream.map(modelChip).join("") || '<span class="k">-</span>'}</td><td>${m.upstreamSources.map(sourceChip).join("") || '<span class="k">-</span>'}</td></tr>`).join("")}</tbody></table></div>`;
     $("#r-search").addEventListener("input", (e) => { state.rsearch = e.target.value; const pos = e.target.selectionStart; render(); const i = $("#r-search"); i.focus(); i.setSelectionRange(pos, pos); });
   }
@@ -533,15 +540,15 @@
     const s = result.sourceMap.get(rel); return s ? [...new Set(s.columns.map((c) => c.name).concat(s.usedColumns))].sort() : [];
   }
   function impactRows(res) {
-    return res.models.map((m) => ({ model: m.name, distance: m.hops, final: m.isFinal ? "yes" : "", path: m.path.join(" > "), exposures: m.exposures.join("; "), via: m.viaColumns ? "column lineage" : "reads the table", columns: m.columns.map((c) => `${c.col} (from ${c.from})`).join("; ") }))
-      .concat(res.also.map((m) => ({ model: m.name, distance: m.hops, final: m.isFinal ? "yes" : "", via: "reads the table (column not traced: may be used in a filter or join)", columns: "" })));
+    return res.models.map((m) => ({ model: m.name, distance: m.hops, final: m.isFinal ? T("yes") : "", path: m.path.join(" > "), exposures: m.exposures.join("; "), via: m.viaColumns ? T("column lineage") : T("reads the table"), columns: m.columns.map((c) => T("{col} (from {from})", { col: c.col, from: c.from })).join("; ") }))
+      .concat(res.also.map((m) => ({ model: m.name, distance: m.hops, final: m.isFinal ? T("yes") : "", via: T("reads the table (column not traced: may be used in a filter or join)"), columns: "" })));
   }
   function finalsBlock(res, fin) {
-    if (!fin.length) return `<p class="k">No final model is reached${state.lvl && state.lvl.down !== "all" ? " at this level" : ""}.</p>`;
-    const expo = (m) => m.exposures.map((n) => chip(n, "warn")).join("") || '<span class="k">none declared</span>';
-    return `<h3>Final models reached (${fin.length})</h3><p class="k">A final model has no model after it in this project. What may lie beyond it are exposures (dashboards, apps, extracts) when they are declared in the YAML or in the manifest.</p>
-      <div class="tablewrap"><table><thead><tr><th>Final model</th><th>Steps</th><th>Path from the change</th><th>Final columns affected</th><th>Exposures downstream</th></tr></thead><tbody>${fin.map((m) => `<tr><td>${modelChip(m.name)}</td><td>${m.hops}</td><td><code>${esc(m.path.join(" → "))}</code></td><td>${m.columns.map((c) => chip(c.col)).join("") || '<span class="k">-</span>'}</td><td>${expo(m)}</td></tr>`).join("")}</tbody></table></div>
-      ${res.exposures.length ? `<p><b>All exposures affected:</b> ${res.exposures.map((e) => chip(e.name + (e.type ? " · " + e.type : ""), "warn")).join("")}</p>` : ""}${offFinalExposures(res, fin)}`;
+    if (!fin.length) return `<p class="k">${state.lvl && state.lvl.down !== "all" ? T("No final model is reached at this level.") : T("No final model is reached.")}</p>`;
+    const expo = (m) => m.exposures.map((n) => chip(n, "warn")).join("") || `<span class="k">${T("none declared")}</span>`;
+    return `<h3>${T("Final models reached ({n})", { n: fin.length })}</h3><p class="k">${T("A final model has no model after it in this project. What may lie beyond it are exposures (dashboards, apps, extracts) when they are declared in the YAML or in the manifest.")}</p>
+      <div class="tablewrap"><table><thead><tr><th>${T("Final model")}</th><th>${T("Steps")}</th><th>${T("Path from the change")}</th><th>${T("Final columns affected")}</th><th>${T("Exposures downstream")}</th></tr></thead><tbody>${fin.map((m) => `<tr><td>${modelChip(m.name)}</td><td>${m.hops}</td><td><code>${esc(m.path.join(" → "))}</code></td><td>${m.columns.map((c) => chip(c.col)).join("") || '<span class="k">-</span>'}</td><td>${expo(m)}</td></tr>`).join("")}</tbody></table></div>
+      ${res.exposures.length ? `<p><b>${T("All exposures affected:")}</b> ${res.exposures.map((e) => chip(e.name + (e.type ? " · " + e.type : ""), "warn")).join("")}</p>` : ""}${offFinalExposures(res, fin)}`;
   }
   // an exposure can read a model that is not final: the counter includes it but the table of final models cannot show it
   function offFinalExposures(res, fin) {
@@ -551,18 +558,18 @@
     if (!off.length) return "";
     return off.map((e) => {
       const at = e.dependsOn.filter((d) => reached.has(d) || "source:" + d === res.target);
-      return `<p class="k">The exposure ${chip(e.name, "warn")} is attached to ${at.map((d) => (result.modelMap.has(d) ? modelChip(d) : chip(d, "src"))).join("") || "another table"}, ${at.length > 1 ? "which are not final models" : "which is not a final model"}, so it is not in the table above.</p>`;
+      return `<p class="k">${T(at.length > 1 ? "The exposure {exp} is attached to {at}, which are not final models, so it is not in the table above." : "The exposure {exp} is attached to {at}, which is not a final model, so it is not in the table above.", { exp: chip(e.name, "warn"), at: at.map((d) => (result.modelMap.has(d) ? modelChip(d) : chip(d, "src"))).join("") || T("another table") })}</p>`;
     }).join("");
   }
   function seedSourceNote(m) {
     const ids = m.feedsSources || [];
     if (!ids.length) return "";
-    return `<br><span class="k">Loads the table read by ${ids.map((id) => sourceChip(id)).join("")} (same table name), so the models that read this source are counted here.</span>`;
+    return `<br><span class="k">${T("Loads the table read by {src} (same table name), so the models that read this source are counted here.", { src: ids.map((id) => sourceChip(id)).join("") })}</span>`;
   }
   function upstreamBlock(res, head, total, tgt) {
     const link = (x) => (x.type === "source" ? chip(x.name, "src") : modelChip(x.name));
-    return `${res.items.length ? `<div class="tablewrap"><table><thead><tr><th>Upstream</th><th>Type</th><th>Steps</th><th>Path to this model</th><th>Columns involved</th></tr></thead><tbody>
-        ${res.items.map((x, i) => `${head ? head(i, 5) : ""}<tr><td>${link(x)}</td><td>${esc(x.type)}${x.layer ? " · " + esc(x.layer) : ""}</td><td>${x.hops}</td><td><code>${esc(x.path.join(" → "))}</code></td><td>${x.columns.map((c) => chip(c)).join("") || '<span class="k">-</span>'}</td></tr>`).join("")}</tbody></table></div>` : `<p class="panel">${total ? "No upstream item at this level." : tgt && tgt.kind === "seed" ? `Nothing upstream: this is a seed, loaded by <code>dbt seed</code> from the CSV file <code>${esc(tgt.path)}</code>.` : "0 model and 0 source upstream: this model reads nothing."}</p>`}`;
+    return `${res.items.length ? `<div class="tablewrap"><table><thead><tr><th>${T("Upstream")}</th><th>${T("Type")}</th><th>${T("Steps")}</th><th>${T("Path to this model")}</th><th>${T("Columns involved")}</th></tr></thead><tbody>
+        ${res.items.map((x, i) => `${head ? head(i, 5) : ""}<tr><td>${link(x)}</td><td>${esc(x.type)}${x.layer ? " · " + esc(x.layer) : ""}</td><td>${x.hops}</td><td><code>${esc(x.path.join(" → "))}</code></td><td>${x.columns.map((c) => chip(c)).join("") || '<span class="k">-</span>'}</td></tr>`).join("")}</tbody></table></div>` : `<p class="panel">${total ? T("No upstream item at this level.") : tgt && tgt.kind === "seed" ? T("Nothing upstream: this is a seed, loaded by <code>dbt seed</code> from the CSV file {file}.", { file: `<code>${esc(tgt.path)}</code>` }) : T("0 model and 0 source upstream: this model reads nothing.")}</p>`}`;
   }
   function impactTab(v) {
     const targets = impactTargets();
@@ -586,66 +593,66 @@
       const keys = Object.keys(counts).map(Number).sort((a, b) => a - b);
       if (keys.length < 2) return ""; // a single level: nothing to filter
       const b = (k, label) => `<button type="button" class="chip lvl ${String(lv[dir]) === String(k) ? "on" : ""}" data-dir="${dir}" data-lvl="${k}">${label}</button>`;
-      return `<div class="levelbar"><span class="k">Level (steps from the change):</span> ${b("all", `All (${items.length})`)}${keys.map((k) => b(k, `${k} (${counts[k]})`)).join("")}</div>`;
+      return `<div class="levelbar"><span class="k">${T("Level (steps from the change):")}</span> ${b("all", T("All ({n})", { n: items.length }))}${keys.map((k) => b(k, `${k} (${counts[k]})`)).join("")}</div>`;
     };
-    const lvlHead = (items, i, cols, dir) => lv[dir] === "all" && new Set(items.map((y) => y.hops)).size > 1 && (i === 0 || items[i - 1].hops !== items[i].hops) ? `<tr class="lvlrow"><td colspan="${cols}">Level ${items[i].hops} · ${items.filter((y) => y.hops === items[i].hops).length}</td></tr>` : "";
+    const lvlHead = (items, i, cols, dir) => lv[dir] === "all" && new Set(items.map((y) => y.hops)).size > 1 && (i === 0 || items[i - 1].hops !== items[i].hops) ? `<tr class="lvlrow"><td colspan="${cols}">${T("Level {n}", { n: items[i].hops })} · ${items.filter((y) => y.hops === items[i].hops).length}</td></tr>` : "";
     const groups = ["Source tables", "Models", "Seeds"].map((g) => ({ g, items: targets.filter((t) => t.group === g) })).filter((x) => x.items.length);
-    const card = (n, l) => `<div class="card"><b>${n}</b><span>${l}</span></div>`;
-    const colChips = (m) => m.columns.length ? m.columns.map((c) => chip(c.col, "", `title="from ${esc(c.from)}"`)).join("") : '<span class="k">-</span>';
-    v.innerHTML = `<p class="k">If this changes (renamed, dropped, different values), what is affected downstream? Choose a source table or a model, and optionally one column.</p>
-      <div class="toolbar"><label>Change in <select id="i-target">${groups.map((x) => `<optgroup label="${x.g}">${x.items.map((t) => `<option value="${esc(t.rel)}" ${t.rel === state.impactRel ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</optgroup>`).join("")}</select></label>
-        <label>Column <select id="i-col"><option value="">All columns</option>${cols.map((c) => `<option ${c === state.impactCol ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
-        <button class="btn ghost" id="i-csv" type="button">Download CSV</button></div>
+    const card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
+    const colChips = (m) => m.columns.length ? m.columns.map((c) => chip(c.col, "", `title="${esc(T("from {x}", { x: c.from }))}"`)).join("") : '<span class="k">-</span>';
+    v.innerHTML = `<p class="k">${T("If this changes (renamed, dropped, different values), what is affected downstream? Choose a source table or a model, and optionally one column.")}</p>
+      <div class="toolbar"><label>${T("Change in")} <select id="i-target">${groups.map((x) => `<optgroup label="${esc(T(x.g))}">${x.items.map((t) => `<option value="${esc(t.rel)}" ${t.rel === state.impactRel ? "selected" : ""}>${esc(t.label)}</option>`).join("")}</optgroup>`).join("")}</select></label>
+        <label>${T("Column")} <select id="i-col"><option value="">${T("All columns")}</option>${cols.map((c) => `<option value="${esc(c)}" ${c === state.impactCol ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></label>
+        <button class="btn ghost" id="i-csv" type="button">${T("Download CSV")}</button></div>
       <div class="cards">${upRes ? card(upRes.items.filter((x) => x.type !== "source").length, "models upstream") + card(upRes.items.filter((x) => x.type === "source").length, "source tables upstream") : ""}${card(res.models.length, state.impactCol ? "models downstream using this column" : "models downstream")}${card(res.finals.length, "final models affected")}${card(res.columnCount, "columns affected downstream")}${card(res.exposures.length, "exposures downstream")}</div>
-      <h2>Downstream (${res.models.length}): what is affected if it changes</h2>
-      ${isFinalTarget ? `<div class="panel final-note"><b>Final model: nothing in this project is affected.</b><p>No model comes after <b>${esc(tgtModel.name)}</b>, so changing it${state.impactCol ? " (or its column <b>" + esc(state.impactCol) + "</b>)" : ""} does not break or change any other model. Only what reads it outside the project can be affected${tgtExposures.length ? ", here the declared exposures:" : ", and no exposure (dashboard, app, extract) is declared for it."}</p>${tgtExposures.length ? `<p>${tgtExposures.map((n) => chip(n, "warn")).join("")}</p>` : ""}</div>` : ""}
+      <h2>${T("Downstream ({n}): what is affected if it changes", { n: res.models.length })}</h2>
+      ${isFinalTarget ? `<div class="panel final-note"><b>${T("Final model: nothing in this project is affected.")}</b><p>${T("No model comes after {model}, so changing it{col} does not break or change any other model.", { model: `<b>${esc(tgtModel.name)}</b>`, col: state.impactCol ? " " + T("(or its column {col})", { col: "<b>" + esc(state.impactCol) + "</b>" }) : "" })} ${tgtExposures.length ? T("Only what reads it outside the project can be affected, here the declared exposures:") : T("Only what reads it outside the project can be affected, and no exposure (dashboard, app, extract) is declared for it.")}</p>${tgtExposures.length ? `<p>${tgtExposures.map((n) => chip(n, "warn")).join("")}</p>` : ""}</div>` : ""}
       <div id="i-down"${isFinalTarget ? " hidden" : ""}>
       ${levelBar("down", res.models)}
       ${finalsBlock(res, downItems.filter((m) => m.isFinal))}
-      ${downItems.length ? `<div class="tablewrap"><table><thead><tr><th>Model</th><th>Level</th><th>Layer</th><th>Affected columns</th></tr></thead><tbody>
-        ${downItems.map((m, i) => `${lvlHead(downItems, i, 4, "down")}<tr><td>${modelChip(m.name)}${m.isFinal ? ' <span class="k">final</span>' : ""}</td><td>${m.hops || "-"}</td><td>${esc(m.layer)}</td><td>${colChips(m)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="panel">${res.models.length ? "No model at this level." : "0 model downstream."}</p>`}
-      ${res.also.length ? `<h3>Also read this table (${res.also.length}), but this column was not found in their column lineage</h3><p class="k">The column may still matter there (used in a filter, join or window). Check these models manually.</p><p>${res.also.map((m) => modelChip(m.name)).join("")}</p>` : ""}
-      <p class="k">Column impact follows column lineage only: filters, joins and group-bys that use the column are not counted as lineage.</p></div>
-      ${upRes ? `<h2>Upstream (${upRes.items.length}): what it is built from</h2>${levelBar("up", upRes.items)}${upstreamBlock(Object.assign({}, upRes, { items: upItems }), (i, cols) => lvlHead(upItems, i, cols, "up"), upRes.items.length, tgtModel)}` : ""}`;
+      ${downItems.length ? `<div class="tablewrap"><table><thead><tr><th>${T("Model")}</th><th>${T("Level")}</th><th>${T("Layer")}</th><th>${T("Affected columns")}</th></tr></thead><tbody>
+        ${downItems.map((m, i) => `${lvlHead(downItems, i, 4, "down")}<tr><td>${modelChip(m.name)}${m.isFinal ? ` <span class="k">${T("final")}</span>` : ""}</td><td>${m.hops || "-"}</td><td>${esc(m.layer)}</td><td>${colChips(m)}</td></tr>`).join("")}</tbody></table></div>` : `<p class="panel">${res.models.length ? T("No model at this level.") : T("0 model downstream.")}</p>`}
+      ${res.also.length ? `<h3>${T("Also read this table ({n}), but this column was not found in their column lineage", { n: res.also.length })}</h3><p class="k">${T("The column may still matter there (used in a filter, join or window). Check these models manually.")}</p><p>${res.also.map((m) => modelChip(m.name)).join("")}</p>` : ""}
+      <p class="k">${T("Column impact follows column lineage only: filters, joins and group-bys that use the column are not counted as lineage.")}</p></div>
+      ${upRes ? `<h2>${T("Upstream ({n}): what it is built from", { n: upRes.items.length })}</h2>${levelBar("up", upRes.items)}${upstreamBlock(Object.assign({}, upRes, { items: upItems }), (i, cols) => lvlHead(upItems, i, cols, "up"), upRes.items.length, tgtModel)}` : ""}`;
     v.querySelectorAll("button.lvl").forEach((b) => b.addEventListener("click", () => { lv[b.dataset.dir] = b.dataset.lvl; render(); }));
     $("#i-target").addEventListener("change", (e) => { state.impactRel = e.target.value; state.impactCol = ""; state.lvl = null; render(); });
     $("#i-col").addEventListener("change", (e) => { state.impactCol = e.target.value; state.lvl = null; render(); });
-    $("#i-csv").addEventListener("click", () => download(`impact_${state.impactRel.replace(/^\w+:/, "")}${state.impactCol ? "_" + state.impactCol : ""}.csv`, csv(["direction", "model", "steps", "type", "final", "path", "exposures", "via", "columns"], impactRows(res).map((r) => Object.assign({ direction: "downstream", type: "model" }, r, { steps: r.distance })).concat(upRes ? upRes.items.map((x) => ({ direction: "upstream", model: x.name, steps: x.hops, type: x.type, final: "", path: x.path.join(" > "), exposures: "", via: "", columns: x.columns.join("; ") })) : []))));
+    $("#i-csv").addEventListener("click", () => download(`impact_${state.impactRel.replace(/^\w+:/, "")}${state.impactCol ? "_" + state.impactCol : ""}.csv`, csv(["direction", "model", "steps", "type", "final", "path", "exposures", "via", "columns"], impactRows(res).map((r) => Object.assign({ direction: T("downstream"), type: T("model") }, r, { steps: r.distance })).concat(upRes ? upRes.items.map((x) => ({ direction: T("upstream"), model: x.name, steps: x.hops, type: T(x.type), final: "", path: x.path.join(" > "), exposures: "", via: "", columns: x.columns.join("; ") })) : []))));
   }
 
   /* ------------------------------------------------------------- compare */
   function compareTab(v) {
     const d = result.diff;
-    const loader = VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>${d ? "Replace the previous version" : "Load the previous version"}</b>
-      <p class="k" style="margin:6px 0">Open the folder of the other version of the project (an older copy, another branch), or a <b>.zip</b> of it. The version loaded at the top is treated as the <b>new</b> one.</p>
-      <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">Choose previous version</button><span class="pick-menu" hidden><label for="base-folder">Folder</label><label for="base-zip">.zip file</label></span></span><input id="base-folder" type="file" webkitdirectory directory multiple hidden /><input id="base-zip" type="file" accept=".zip" hidden />
+    const loader = VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>${d ? T("Replace the previous version") : T("Load the previous version")}</b>
+      <p class="k" style="margin:6px 0">${T("Open the folder of the other version of the project (an older copy, another branch), or a <b>.zip</b> of it. The version loaded at the top is treated as the <b>new</b> one.")}</p>
+      <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">${T("Choose previous version")}</button><span class="pick-menu" hidden><label for="base-folder">${T("Folder")}</label><label for="base-zip">${T(".zip file")}</label></span></span><input id="base-folder" type="file" webkitdirectory directory multiple hidden /><input id="base-zip" type="file" accept=".zip" hidden />
       <span id="cmp-progress" class="progress" role="status"></span></div>`;
-    if (!d) { v.innerHTML = `<p class="k">Compare two versions of a project: which models, columns and sources were added, removed or changed, which column lineages moved, and which changes could break something downstream.</p>${loader}`; wireBaseline(); return; }
-    const s = d.summary, card = (n, l) => `<div class="card"><b>${n}</b><span>${l}</span></div>`;
+    if (!d) { v.innerHTML = `<p class="k">${T("Compare two versions of a project: which models, columns and sources were added, removed or changed, which column lineages moved, and which changes could break something downstream.")}</p>${loader}`; wireBaseline(); return; }
+    const s = d.summary, card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
     const cols = (m) => [
-      m.columns.added.length ? `<div><span class="kind-direct">+</span> columns added: ${m.columns.added.map((c) => chip(c)).join("")}</div>` : "",
-      m.columns.removed.length ? `<div><span class="kind-aggregation">−</span> columns removed: ${m.columns.removed.map((c) => chip(c, "warn")).join("")}</div>` : "",
-      ...m.columns.types.map((t) => `<div>type of <b>${esc(t.col)}</b>: ${esc(t.before)} → ${esc(t.after)}</div>`),
-      ...m.columns.lineage.map((l) => `<div>lineage of <b>${esc(l.col)}</b>: ${l.before.map((x) => chip(x, "src")).join("") || '<span class="k">none</span>'} → ${l.broken ? `<span class="kind-broken">broken lineage</span> <span class="k">(${esc(l.broken.join("; "))})</span>` : l.after.map((x) => chip(x, "src")).join("") || '<span class="k">none</span>'}</div>`),
-      ...m.columns.descriptions.map((l) => `<div>description of <b>${esc(l.col)}</b> changed: <span class="k">${esc(l.before || "(none)")}</span> → ${esc(l.after || "(none)")}</div>`),
-      ...m.columns.expression.map((l) => `<div>expression of <b>${esc(l.col)}</b> changed: <code>${esc(l.before)}</code> → <code>${esc(l.after)}</code></div>`),
+      m.columns.added.length ? `<div><span class="kind-direct">+</span> ${T("columns added:")} ${m.columns.added.map((c) => chip(c)).join("")}</div>` : "",
+      m.columns.removed.length ? `<div><span class="kind-aggregation">−</span> ${T("columns removed:")} ${m.columns.removed.map((c) => chip(c, "warn")).join("")}</div>` : "",
+      ...m.columns.types.map((t) => `<div>${T("type of {col}:", { col: `<b>${esc(t.col)}</b>` })} ${esc(t.before)} → ${esc(t.after)}</div>`),
+      ...m.columns.lineage.map((l) => `<div>${T("lineage of {col}:", { col: `<b>${esc(l.col)}</b>` })} ${l.before.map((x) => chip(x, "src")).join("") || `<span class="k">${T("none")}</span>`} → ${l.broken ? `<span class="kind-broken">${T("broken lineage")}</span> <span class="k">(${esc(l.broken.map(DF.trBroken).join("; "))})</span>` : l.after.map((x) => chip(x, "src")).join("") || `<span class="k">${T("none")}</span>`}</div>`),
+      ...m.columns.descriptions.map((l) => `<div>${T("description of {col} changed:", { col: `<b>${esc(l.col)}</b>` })} <span class="k">${esc(l.before || T("(none)"))}</span> → ${esc(l.after || T("(none)"))}</div>`),
+      ...m.columns.expression.map((l) => `<div>${T("expression of {col} changed:", { col: `<b>${esc(l.col)}</b>` })} <code>${esc(l.before)}</code> → <code>${esc(l.after)}</code></div>`),
     ].join("");
     v.innerHTML = `${loader}
-      <p><span class="k">Previous</span> <b>${esc(DF.label(d.before, d))}</b>${d.before.generatedAt ? ` <span class="k">(${esc(new Date(d.before.generatedAt).toLocaleDateString())})</span>` : ""} → <span class="k">New</span> <b>${esc(DF.label(d.after, d))}</b></p>
-      ${s.same ? '<div class="panel">No structural difference found between the two versions.</div>' : ""}
+      <p><span class="k">${T("Previous")}</span> <b>${esc(DF.label(d.before, d))}</b>${d.before.generatedAt ? ` <span class="k">(${esc(new Date(d.before.generatedAt).toLocaleDateString(I.locale()))})</span>` : ""} → <span class="k">${T("New")}</span> <b>${esc(DF.label(d.after, d))}</b></p>
+      ${s.same ? `<div class="panel">${T("No structural difference found between the two versions.")}</div>` : ""}
       <div class="cards">${card(s.modelsAdded, "models added")}${card(s.modelsRemoved, "models removed")}${card(s.modelsChanged, "models changed")}${card(s.columnsAdded + " / " + s.columnsRemoved, "columns added / removed")}${card(s.lineageChanged, "column lineages changed")}${s.lineageBroken ? card(s.lineageBroken, "column lineages broken") : ""}${s.descriptionsChanged ? card(s.descriptionsChanged, "descriptions changed") : ""}${card(s.breaking, "possibly breaking")}${card(s.impacted, "downstream models to re-check")}${card(s.finalImpacted, "final models touched")}</div>
-      <div class="toolbar"><button class="btn ghost" id="cmp-md" type="button">Download Markdown</button><button class="btn ghost" id="cmp-csv" type="button">Download CSV</button></div>
-      ${d.breaking.length ? `<h3>Possibly breaking (${d.breaking.length})</h3><div class="warnbox"><table><thead><tr><th>Change</th><th>Where</th><th>Still used by</th></tr></thead><tbody>${d.breaking.map((b) => `<tr><td>${esc(b.kind)}</td><td><b>${esc(b.model)}${b.column ? "." + esc(b.column) : ""}</b></td><td>${b.usedBy.map(modelChip).join("")}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${d.models.added.length ? `<h3>Models added (${d.models.added.length})</h3><p>${d.models.added.map((m) => modelChip(m.name)).join("")}</p>` : ""}
-      ${d.models.removed.length ? `<h3>Models removed (${d.models.removed.length})</h3><p>${d.models.removed.map((m) => chip(m.name, "warn")).join("")}</p>` : ""}
-      ${d.models.changed.length ? `<h3>Models changed (${d.models.changed.length})</h3>${d.models.changed.map((m) => `<details class="panel" style="margin-bottom:8px"><summary><b>${esc(m.name)}</b> <span class="k">${esc(m.layer)}${m.isFinal ? " · final" : ""} · ${m.changes.map((c) => esc(c.type)).concat(m.columns.added.length ? ["+" + m.columns.added.length + " col"] : [], m.columns.removed.length ? ["-" + m.columns.removed.length + " col"] : [], m.columns.lineage.length ? [m.columns.lineage.length + " lineage"] : [], m.columns.lineage.some((l) => l.broken) ? ["broken lineage"] : [], m.columns.descriptions.length ? [m.columns.descriptions.length + " col description"] : []).join(", ")}</span></summary>
-        ${m.changes.map((c) => `<div>${esc(c.type)}: ${esc(c.detail)}</div>`).join("")}${cols(m)}${m.sql ? `<p><button class="btn ghost" type="button" data-diff="${esc(m.name)}" aria-expanded="false">View details</button></p><div class="codediff-host" data-host="${esc(m.name)}" hidden></div>` : ""}</details>`).join("")}` : ""}
-      ${d.sources.added.length || d.sources.removed.length || d.sources.changed.length ? `<h3>Sources</h3><ul>${d.sources.added.map((x) => `<li>added: ${chip(x.id, "src")}</li>`).join("")}${d.sources.removed.map((x) => `<li>removed: ${chip(x.id, "warn")}${x.usedBy.length ? " still used by " + x.usedBy.map(modelChip).join("") : ""}</li>`).join("")}${d.sources.changed.map((x) => `<li>${chip(x.id, "src")} columns +[${esc(x.added.join(", "))}] −[${esc(x.removed.join(", "))}]${x.note ? " · " + esc(x.note) : ""}</li>`).join("")}</ul>` : ""}
-      ${d.impacted.length ? `<h3>Downstream models to re-check (${d.impacted.length})</h3><p class="k">Not changed themselves, but they read from something that changed.</p><p>${d.impacted.map(modelChip).join("")}</p>` : ""}`;
+      <div class="toolbar"><button class="btn ghost" id="cmp-md" type="button">${T("Download Markdown")}</button><button class="btn ghost" id="cmp-csv" type="button">${T("Download CSV")}</button></div>
+      ${d.breaking.length ? `<h3>${T("Possibly breaking ({n})", { n: d.breaking.length })}</h3><div class="warnbox"><table><thead><tr><th>${T("Change")}</th><th>${T("Where")}</th><th>${T("Still used by")}</th></tr></thead><tbody>${d.breaking.map((b) => `<tr><td>${esc(T(b.kind))}</td><td><b>${esc(b.model)}${b.column ? "." + esc(b.column) : ""}</b></td><td>${b.usedBy.map(modelChip).join("")}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${d.models.added.length ? `<h3>${T("Models added ({n})", { n: d.models.added.length })}</h3><p>${d.models.added.map((m) => modelChip(m.name)).join("")}</p>` : ""}
+      ${d.models.removed.length ? `<h3>${T("Models removed ({n})", { n: d.models.removed.length })}</h3><p>${d.models.removed.map((m) => chip(m.name, "warn")).join("")}</p>` : ""}
+      ${d.models.changed.length ? `<h3>${T("Models changed ({n})", { n: d.models.changed.length })}</h3>${d.models.changed.map((m) => `<details class="panel" style="margin-bottom:8px"><summary><b>${esc(m.name)}</b> <span class="k">${esc(m.layer)}${m.isFinal ? " · " + T("final") : ""} · ${m.changes.map((c) => esc(T(c.type))).concat(m.columns.added.length ? ["+" + m.columns.added.length + " " + T("col")] : [], m.columns.removed.length ? ["-" + m.columns.removed.length + " " + T("col")] : [], m.columns.lineage.length ? [m.columns.lineage.length + " " + T("lineage")] : [], m.columns.lineage.some((l) => l.broken) ? [T("broken lineage")] : [], m.columns.descriptions.length ? [m.columns.descriptions.length + " " + T("col description")] : []).join(", ")}</span></summary>
+        ${m.changes.map((c) => `<div>${esc(T(c.type))}: ${esc(DF.trDetail(c))}</div>`).join("")}${cols(m)}${m.sql ? `<p><button class="btn ghost" type="button" data-diff="${esc(m.name)}" aria-expanded="false">${T("View details")}</button></p><div class="codediff-host" data-host="${esc(m.name)}" hidden></div>` : ""}</details>`).join("")}` : ""}
+      ${d.sources.added.length || d.sources.removed.length || d.sources.changed.length ? `<h3>${T("Sources")}</h3><ul>${d.sources.added.map((x) => `<li>${T("added:")} ${chip(x.id, "src")}</li>`).join("")}${d.sources.removed.map((x) => `<li>${T("removed:")} ${chip(x.id, "warn")}${x.usedBy.length ? " " + T("still used by") + " " + x.usedBy.map(modelChip).join("") : ""}</li>`).join("")}${d.sources.changed.map((x) => `<li>${chip(x.id, "src")} ${T("columns")} +[${esc(x.added.join(", "))}] −[${esc(x.removed.join(", "))}]${x.note ? " · " + esc(DF.trNote(x.note)) : ""}</li>`).join("")}</ul>` : ""}
+      ${d.impacted.length ? `<h3>${T("Downstream models to re-check ({n})", { n: d.impacted.length })}</h3><p class="k">${T("Not changed themselves, but they read from something that changed.")}</p><p>${d.impacted.map(modelChip).join("")}</p>` : ""}`;
     v.querySelectorAll("[data-diff]").forEach((b) => b.addEventListener("click", () => {
       const host = v.querySelector(`[data-host="${CSS.escape(b.dataset.diff)}"]`), open = host.hidden;
       if (open && !host.innerHTML) host.innerHTML = codeDiff(d.models.changed.find((m) => m.name === b.dataset.diff).sql);
-      host.hidden = !open; b.textContent = open ? "Hide details" : "View details"; b.setAttribute("aria-expanded", open);
+      host.hidden = !open; b.textContent = open ? T("Hide details") : T("View details"); b.setAttribute("aria-expanded", open);
     }));
     $("#cmp-md").addEventListener("click", () => download(`${result.project.name}_changes.md`, DF.toMarkdown(d), "text/markdown;charset=utf-8"));
     $("#cmp-csv").addEventListener("click", () => download(`${result.project.name}_changes.csv`, csv(DF.CSV_HEADERS, DF.csvRows(d))));
@@ -658,13 +665,13 @@
     const cell = (c, cls) => `<td class="ln">${c ? c.n : ""}</td><td class="cd ${c ? cls : "none"}">${c ? esc(c.s) || "&nbsp;" : ""}</td>`;
     let html = "", i = 0, add = 0, del = 0;
     while (i < rows.length) {
-      if (!near[i]) { let j = i; while (j < rows.length && !near[j]) j++; html += `<tr class="fold"><td colspan="4">${j - i} unchanged line${j - i > 1 ? "s" : ""}</td></tr>`; i = j; continue; }
+      if (!near[i]) { let j = i; while (j < rows.length && !near[j]) j++; html += `<tr class="fold"><td colspan="4">${Tn(j - i, "{n} unchanged line", "{n} unchanged lines")}</td></tr>`; i = j; continue; }
       const r = rows[i++];
       if (r.l && r.t !== "eq") del++; if (r.r && r.t !== "eq") add++;
       html += `<tr>${cell(r.l, r.t === "eq" ? "" : "del")}${cell(r.r, r.t === "eq" ? "" : "add")}</tr>`;
     }
-    return `<div class="codediff"><div class="cd-head"><span><b class="d">−${del}</b> removed <b class="a">+${add}</b> added</span></div>
-      <div class="cd-scroll"><table><colgroup><col class="c-ln"><col><col class="c-ln"><col></colgroup><thead><tr><th colspan="2">Old code</th><th colspan="2">New code</th></tr></thead><tbody>${html}</tbody></table></div></div>`;
+    return `<div class="codediff"><div class="cd-head"><span><b class="d">−${del}</b> ${T("removed")} <b class="a">+${add}</b> ${T("added")}</span></div>
+      <div class="cd-scroll"><table><colgroup><col class="c-ln"><col><col class="c-ln"><col></colgroup><thead><tr><th colspan="2">${T("Old code")}</th><th colspan="2">${T("New code")}</th></tr></thead><tbody>${html}</tbody></table></div></div>`;
   }
   function wireBaseline() {
     const f = $("#base-folder"), z = $("#base-zip");
@@ -675,16 +682,16 @@
   // where a version was loaded from, to tell two versions with the same project name apart
   function entriesLabel(entries) { return !entries || !entries.length ? "" : entries.length === 1 && /\.(json|zip)$/i.test(entries[0].path) ? entries[0].path.split("/").pop() : entries[0].path.split("/")[0]; }
   async function analyzeEntries(entries, say) {
-    say("Reading…");
+    say(T("Reading…"));
     const files = await readFiles(await expandZips(entries), true);
     const snap = files.find((f) => /\.json$/i.test(f.path) && !DBT_JSON.test(f.path));
     if (snap) {
       const data = JSON.parse(snap.text);
-      if (!data.models || !data.project || !data.edges) throw new Error("this JSON file is not a snapshot made by this tool (Export tab → Snapshot)");
+      if (!data.models || !data.project || !data.edges) throw new Error(T("this JSON file is not a snapshot made by this tool (Export tab → Snapshot)"));
       return Object.assign(P.rehydrate(data), { loadedFrom: entriesLabel(entries) });
     }
-    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) throw new Error("no dbt project found there (no .sql file or manifest.json)");
-    say("Analyzing…");
+    if (!files.some((f) => /\.sql$/i.test(f.path) || DBT_JSON.test(f.path))) throw new Error(T("no dbt project found there (no .sql file or manifest.json)"));
+    say(T("Analyzing…"));
     await new Promise((r) => setTimeout(r, 20));
     return Object.assign(P.analyze(files), { loadedFrom: entriesLabel(entries) });
   }
@@ -694,7 +701,7 @@
       const base = await analyzeEntries(entries, say);
       result.diff = DF.compare(base, result);
       state.tab = "compare"; buildTabs(); render();
-    } catch (e) { console.error(e); say("Could not compare: " + e.message); }
+    } catch (e) { console.error(e); say(T("Could not compare: ") + Tw(e.message)); }
   }
 
   /* ----------------------------------------------- start screen: choose what to do */
@@ -703,7 +710,7 @@
   function showChoice() { $("#app").hidden = true; document.body.classList.remove("in-app"); setMode("choice"); window.scrollTo(0, 0); }
   function setSlot(which, entries) {
     slots[which] = entries && entries.length ? entries : null;
-    const names = entries && entries.length ? (entries.length === 1 && /\.(json|zip)$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${entries.length} files)`) : "Nothing chosen (you can also drop a folder or .zip here)";
+    const names = entries && entries.length ? (entries.length === 1 && /\.(json|zip)$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${Tn(entries.length, "{n} file", "{n} files")})`) : T("Nothing chosen (you can also drop a folder or .zip here)");
     $("#name-" + which).textContent = names;
     $("#slot-" + which).classList.toggle("ready", !!slots[which]);
     $("#cmp-go").disabled = !(slots.before && slots.after);
@@ -712,11 +719,11 @@
     const say = (t) => { $("#cmp-start-progress").textContent = t; };
     $("#cmp-go").disabled = true;
     try {
-      say("Previous version…"); const before = await analyzeEntries(slots.before, say);
-      say("New version…"); const after = await analyzeEntries(slots.after, say);
+      say(T("Previous version…")); const before = await analyzeEntries(slots.before, say);
+      say(T("New version…")); const after = await analyzeEntries(slots.after, say);
       after.diff = DF.compare(before, after);
       say(""); show(after); go("compare");
-    } catch (e) { console.error(e); say("Could not compare: " + e.message); }
+    } catch (e) { console.error(e); say(T("Could not compare: ") + Tw(e.message)); }
     $("#cmp-go").disabled = !(slots.before && slots.after);
   }
 
@@ -730,20 +737,21 @@
     const name = result.project.name;
     const canShare = window.DbtDocAssets && !VIEWER;
     const docs = [
-      ...(canShare ? [["Interactive HTML (share this)", "One .html file with everything inside: graph, model details, column lineage, search. Your colleague just double-clicks it, nothing to install.", () => shareViewer()]] : []),
+      ...(canShare ? [["Interactive HTML (share this)", "One .html file with everything inside: graph, model details, column lineage, search. Your colleague just double-clicks it, nothing to install.", () => shareViewer()]] : []), // texts go through T() in card()
       ["Markdown documentation", "One .md file: statistics, sources, every model with its columns, relationships and column lineage.", () => download(`${name}_documentation.md`, X.toMarkdown(result), "text/markdown;charset=utf-8")],
       ["HTML report", "A standalone page you can send to colleagues or print to PDF.", () => download(`${name}_documentation.html`, X.toHtml(result), "text/html;charset=utf-8")],
     ];
     const data = [
       ["JSON (everything)", "All the data of this analysis, for your own scripts.", () => download(`${name}_documentation.json`, X.toJson(result), "application/json")],
     ];
-    const card = (it, i, key) => `<div class="panel"><b>${it[0]}</b><p>${it[1]}</p><button class="btn primary" data-${key}="${i}" type="button">Download</button></div>`;
-    const sqlOpt = canShare ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> Include the SQL code in the shared HTML (untick for a lighter, less revealing file)</label></p>` : "";
+    const card = (it, i, key) => `<div class="panel"><b>${T(it[0])}</b><p>${T(it[1])}</p><button class="btn primary" data-${key}="${i}" type="button">${T("Download")}</button></div>`;
+    const sqlOpt = canShare ? `<p><label><input type="checkbox" id="opt-sql" ${state.noSql ? "" : "checked"}> ${T("Include the SQL code in the shared HTML (untick for a lighter, less revealing file)")}</label></p>` : "";
     v.innerHTML = `${sqlOpt}
-      <h3 class="exp-h">Documentation to read or share</h3><div class="exp">${docs.map((d, i) => card(d, i, "doc")).join("")}</div>
-      <h3 class="exp-h">Excel workbook (coloured, one sheet per table)</h3>
-      <div class="exp"><div class="panel" style="grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:260px"><b>${esc(name)}.xlsx</b><p style="margin:4px 0 0">One file, 7 sheets: <strong>Summary</strong> (key figures, clickable list of sheets, colour legend), <strong>Models</strong>, <strong>Columns</strong>, <strong>Sources</strong>, <strong>Relationships</strong>, <strong>Lineage (final models)</strong>, <strong>Lineage (all models)</strong>. Coloured headers, rows banded per model, colours by layer, materialization and transformation kind, frozen header, filters on every column.</p></div><button class="btn primary" id="xlsx-dl" type="button">Download Excel</button></div></div>
-      <h3 class="exp-h">Data for later</h3><div class="exp">${data.map((d, i) => card(d, i, "dat")).join("")}</div>`;
+      <p class="k">${T("Exports are written in the language chosen at the top of the page ({lang}).", { lang: I.lang() === "fr" ? "Français" : "English" })}</p>
+      <h3 class="exp-h">${T("Documentation to read or share")}</h3><div class="exp">${docs.map((d, i) => card(d, i, "doc")).join("")}</div>
+      <h3 class="exp-h">${T("Excel workbook (coloured, one sheet per table)")}</h3>
+      <div class="exp"><div class="panel" style="grid-column:1/-1;display:flex;gap:16px;align-items:center;flex-wrap:wrap"><div style="flex:1;min-width:260px"><b>${esc(name)}.xlsx</b><p style="margin:4px 0 0">${T("One file, 7 sheets: <strong>Summary</strong> (key figures, clickable list of sheets, colour legend), <strong>Models</strong>, <strong>Columns</strong>, <strong>Sources</strong>, <strong>Relationships</strong>, <strong>Lineage (final models)</strong>, <strong>Lineage (all models)</strong>. Coloured headers, rows banded per model, colours by layer, materialization and transformation kind, frozen header, filters on every column.")}</p></div><button class="btn primary" id="xlsx-dl" type="button">${T("Download Excel")}</button></div></div>
+      <h3 class="exp-h">${T("Data for later")}</h3><div class="exp">${data.map((d, i) => card(d, i, "dat")).join("")}</div>`;
     const cb = $("#opt-sql"); if (cb) cb.addEventListener("change", () => { state.noSql = !cb.checked; });
     v.querySelectorAll("[data-doc]").forEach((b) => b.addEventListener("click", () => docs[+b.dataset.doc][2]()));
     v.querySelectorAll("[data-dat]").forEach((b) => b.addEventListener("click", () => data[+b.dataset.dat][2]()));
@@ -776,18 +784,18 @@
   function gsPreview() {
     const it = sFlat[sSel], q = gsIn.value;
     if (!it) { gsPrev.innerHTML = ""; return; }
-    const why = { name: "name", alias: "table name", tag: "tag", description: "description", code: "code" }[it.field] || "name";
+    const why = { name: "Matched in the name", alias: "Matched in the table name", tag: "Matched in the tag", description: "Matched in the description", code: "Matched in the code" }[it.field] || "Matched in the name";
     let body = "";
     if (it.type === "code") body = `<pre class="gs-code">${it.snippet.map((l, i) => { const n = it.snippetFrom + i; return `<span class="${n === it.hitLine ? "hit" : ""}"><i>${n}</i>${n === it.hitLine ? hl(l, q) : esc(l)}</span>`; }).join("\n")}</pre>`;
     else {
       const rows = [];
-      if (it.where) rows.push(`<div><span class="k">${it.type === "column" ? "In" : "Where"}</span> ${esc(it.where)}</div>`);
-      if (it.type === "column") { if (it.dataType) rows.push(`<div><span class="k">Type</span> ${esc(it.dataType)}</div>`); if (it.kindCol) rows.push(`<div><span class="k">Built as</span> ${kindSpan(it.kindCol)}</div>`); if (it.expr && it.expr !== it.name) rows.push(`<pre class="gs-expr">${esc(String(it.expr).replace(/\s+/g, " ").trim())}</pre>`); }
+      if (it.where) rows.push(`<div><span class="k">${it.type === "column" ? T("In") : T("Where")}</span> ${esc(it.where)}</div>`);
+      if (it.type === "column") { if (it.dataType) rows.push(`<div><span class="k">${T("Type")}</span> ${esc(it.dataType)}</div>`); if (it.kindCol) rows.push(`<div><span class="k">${T("Built as")}</span> ${kindSpan(it.kindCol)}</div>`); if (it.expr && it.expr !== it.name) rows.push(`<pre class="gs-expr">${esc(String(it.expr).replace(/\s+/g, " ").trim())}</pre>`); }
       if (it.tags && it.tags.length) rows.push(`<div>${it.tags.map((t) => chip(t)).join("")}</div>`);
       if (it.desc) rows.push(`<p class="gs-desc">${it.field === "description" ? hl(it.desc, q) : esc(it.desc)}</p>`);
       body = rows.join("");
     }
-    gsPrev.innerHTML = `<div class="gs-ph"><span class="gs-ty ty-${it.type}">${TYPE_LABEL[it.type]}</span><b>${it.type === "code" ? esc(it.name) : hl(it.name, q)}</b></div><p class="k gs-why">Matched in the ${esc(why)}</p>${body}<p><button class="btn primary" type="button" id="gs-open">Open</button></p>`;
+    gsPrev.innerHTML = `<div class="gs-ph"><span class="gs-ty ty-${it.type}">${T(TYPE_LABEL[it.type])}</span><b>${it.type === "code" ? esc(it.name) : hl(it.name, q)}</b></div><p class="k gs-why">${esc(T(why))}</p>${body}<p><button class="btn primary" type="button" id="gs-open">${T("Open")}</button></p>`;
     $("#gs-open").addEventListener("click", () => gsOpen(it));
   }
   function gsSelect(i, scroll) {
@@ -803,11 +811,11 @@
     sFlat = res.groups.flatMap((g) => g.items); sSel = 0;
     let k = 0;
     const notes = [];
-    if (!res.hasCode && q.trim().length >= 3) notes.push("The SQL code is not included in this file, so only names, columns, descriptions and tags are searched.");
-    if (res.total > res.shown) notes.push(`Showing the best ${res.shown} of ${res.total}. Type more to narrow it down.`);
+    if (!res.hasCode && q.trim().length >= 3) notes.push(T("The SQL code is not included in this file, so only names, columns, descriptions and tags are searched."));
+    if (res.total > res.shown) notes.push(T("Showing the best {a} of {b}. Type more to narrow it down.", { a: res.shown, b: res.total }));
     gsList.innerHTML = res.groups.length
-      ? res.groups.map((g) => `<div class="gs-group">${g.label} <span class="k">${g.total}</span></div>${g.items.map((it) => `<button type="button" class="gs-item" role="option" data-i="${k++}"><span class="gs-ty ty-${it.type}">${TYPE_LABEL[it.type]}</span><span class="gs-name">${it.type === "code" ? esc(it.name) : hl(it.name, q)}</span><span class="gs-where">${esc(it.type === "code" ? it.where : it.where || "")}</span></button>`).join("")}`).join("") + notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")
-      : `<p class="gs-empty"><b>No result for “${esc(q.trim())}”.</b><br><span class="k">${gsMode.value === "exact" ? "Switch to Tolerant to accept missing letters, or type a shorter word." : "Try a shorter word or another spelling."}</span></p>${notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")}`;
+      ? res.groups.map((g) => `<div class="gs-group">${T(g.label)} <span class="k">${g.total}</span></div>${g.items.map((it) => `<button type="button" class="gs-item" role="option" data-i="${k++}"><span class="gs-ty ty-${it.type}">${T(TYPE_LABEL[it.type])}</span><span class="gs-name">${it.type === "code" ? esc(it.name) : hl(it.name, q)}</span><span class="gs-where">${esc(it.type === "code" ? it.where : it.where || "")}</span></button>`).join("")}`).join("") + notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")
+      : `<p class="gs-empty"><b>${T("No result for “{q}”.", { q: esc(q.trim()) })}</b><br><span class="k">${gsMode.value === "exact" ? T("Switch to Tolerant to accept missing letters, or type a shorter word.") : T("Try a shorter word or another spelling.")}</span></p>${notes.map((n) => `<p class="k gs-note">${esc(n)}</p>`).join("")}`;
     gsPanel.hidden = false;
     gsList.querySelectorAll(".gs-item").forEach((b) => { b.addEventListener("mouseenter", () => gsSelect(+b.dataset.i)); b.addEventListener("click", () => { gsSelect(+b.dataset.i); gsOpen(sFlat[+b.dataset.i]); }); });
     gsSelect(0);
@@ -862,7 +870,7 @@
   dz.addEventListener("drop", async (e) => {
     const items = [...(e.dataTransfer.items || [])].map((i) => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
     if (!items.length) return;
-    loadNote("Reading folder…");
+    loadNote(T("Reading folder…"));
     const acc = [];
     for (const it of items) await walkEntry(it, "", acc);
     if (!VIEWER && !$("#app").hidden && state.tab === "compare") loadBaseline(acc); // a folder dropped on the Compare tab is the previous version
@@ -889,7 +897,7 @@
   $("#cmp-go").addEventListener("click", startCompare);
   const shareBtn = $("#btn-share");
   if (shareBtn) shareBtn.addEventListener("click", () => { go("export"); });
-  const themeBtn = $("#btn-theme"), paintTheme = () => { themeBtn.textContent = document.documentElement.dataset.theme === "dark" ? "Light mode" : "Dark mode"; };
+  const themeBtn = $("#btn-theme"), paintTheme = () => { themeBtn.textContent = document.documentElement.dataset.theme === "dark" ? T("Light mode") : T("Dark mode"); };
   paintTheme();
   themeBtn.addEventListener("click", () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
@@ -900,10 +908,22 @@
     document.querySelectorAll("[data-home]").forEach((b) => { b.style.cursor = "default"; b.title = ""; });
     const sl = $(".side-link"); if (sl) sl.hidden = true;
     [".top-actions .pick", "#btn-share"].forEach((q) => { const n = $(q); if (n) n.hidden = true; });
-    const note = document.createElement("small"); note.className = "k"; note.textContent = "Read-only interactive documentation · generated " + new Date(window.DbtDocData.meta.generatedAt).toLocaleString();
-    $(".top-actions").prepend(note);
+    const note = document.createElement("small"); note.className = "k"; note.id = "viewer-note";
+    $(".top-actions").prepend(note); paintViewerNote();
     show(P.rehydrate(window.DbtDocData));
   }
+  /* language: English by default, French on request; the choice is kept in this browser */
+  function paintViewerNote() { const n = $("#viewer-note"); if (n) n.textContent = T("Read-only interactive documentation · generated {date}", { date: new Date(window.DbtDocData.meta.generatedAt).toLocaleString(I.locale()) }); }
+  function paintLang() { document.querySelectorAll("[data-lang]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.lang === I.lang()))); }
+  function switchLang(l) {
+    if (l === I.lang()) return;
+    I.setLang(l); I.applyStatic(document); paintLang(); paintTheme(); paintViewerNote();
+    ["before", "after"].forEach((w) => { if (!slots[w]) setSlot(w, null); });
+    if (result && !$("#app").hidden) { paintMeta(); buildTabs(); render(); }
+    if (gsIn.value.trim() && !gsPanel.hidden) gsRender();
+  }
+  document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => switchLang(b.dataset.lang)));
+  I.applyStatic(document); paintLang(); paintTheme();
   // allow dropping anywhere on the page when a project is already open
   document.addEventListener("dragover", (e) => e.preventDefault());
   document.addEventListener("drop", (e) => { if (!dz.contains(e.target) && !e.target.closest(".slot")) { e.preventDefault(); dz.dispatchEvent(new DragEvent("drop", { dataTransfer: e.dataTransfer })); } });
