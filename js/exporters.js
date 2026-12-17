@@ -222,15 +222,24 @@
     }, null, 2);
   }
 
+  // a project with no source() reads seeds: say so rather than print an empty table and "0 / 0"
+  const srcStat = (s) => (s.sourceTables || !s.seeds ? `${s.sourceTables} / ${s.sourceTablesUsed}` : "0 (the models read seeds)");
+  const colStat = (s) => s.columns + (s.columnsNotProduced ? ` (plus ${s.columnsNotProduced} declared in YAML but not produced by the SQL)` : "");
+  function noSourceText(result) {
+    const seeds = result.models.filter((m) => m.kind === "seed").map((m) => m.name);
+    return seeds.length ? `No source table is declared: the models read ${seeds.length} seed(s) instead: ${seeds.join(", ")}.` : "No source table is declared in this project.";
+  }
   function toMarkdown(result) {
     const s = result.stats, L = [];
     L.push(`# dbt documentation: ${result.project.name}`, "");
     L.push("## Statistics", "");
     L.push("| Metric | Value |", "|---|---|");
-    [["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables (declared / used)", `${s.sourceTables} / ${s.sourceTablesUsed}`], ["Columns (models)", s.columns], ["Columns documented", `${s.columnsDocumented} / ${s.columns}`], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain (models)", s.maxDepth], ["Dependencies (edges)", s.edges], ["Join relationships", s.relationships]]
+    [["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables (declared / used)", srcStat(s)], ["Columns (models)", colStat(s)], ["Columns documented", `${s.columnsDocumented} / ${s.columns}`], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain (models)", s.maxDepth], ["Dependencies (edges)", s.edges], ["Join relationships", s.relationships]]
       .forEach(([k, v]) => L.push(`| ${k} | ${v} |`));
     L.push("", "Models by layer: " + Object.entries(s.byLayer).map(([k, v]) => `${k} ${v}`).join(", "), "", "Models by materialization: " + Object.entries(s.byMaterialization).map(([k, v]) => `${k} ${v}`).join(", "), "");
-    L.push("## Sources used", "", "| Source table | Used by | Columns used |", "|---|---|---|");
+    L.push("## Sources used", "");
+    if (!result.sources.length) L.push(noSourceText(result));
+    else L.push("| Source table | Used by | Columns used |", "|---|---|---|");
     result.sources.forEach((x) => L.push(`| ${md(x.source + "." + x.table)}${x.declared ? "" : " (not declared)"} | ${md(x.usedBy.join(", ") || "unused")} | ${md(x.usedColumns.join(", "))} |`));
     L.push("", "## Models", "");
     result.models.forEach((m) => {
@@ -255,8 +264,8 @@
     const table = (head, rows) => `<table><thead><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr></thead><tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
     const chips = (arr) => arr.map((x) => `<span class="chip">${esc(x)}</span>`).join(" ") || "-";
     const sections = [];
-    sections.push(`<h2>Statistics</h2><div class="cards">${[["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables used", `${s.sourceTablesUsed}/${s.sourceTables}`], ["Columns", s.columns], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain", s.maxDepth]].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("")}</div>`);
-    sections.push(`<h2>Sources used</h2>${table(["Source table", "Used by", "Columns used"], result.sources.map((x) => [esc(`${x.source}.${x.table}`) + (x.declared ? "" : " <i>(not declared)</i>"), chips(x.usedBy), chips(x.usedColumns)]))}`);
+    sections.push(`<h2>Statistics</h2><div class="cards">${[["Models", s.models], ["Snapshots", s.snapshots], ["Seeds", s.seeds], ["Source tables used", s.sourceTables || !s.seeds ? `${s.sourceTablesUsed}/${s.sourceTables}` : "0 (seeds)"], ["Columns", s.columns], ["Tests", s.tests], ["Final models", s.finalModels], ["Longest chain", s.maxDepth]].map(([k, v]) => `<div class="card"><b>${esc(v)}</b><span>${esc(k)}</span></div>`).join("")}</div>`);
+    sections.push(`<h2>Sources used</h2>${!result.sources.length ? `<p>${esc(noSourceText(result))}</p>` : table(["Source table", "Used by", "Columns used"], result.sources.map((x) => [esc(`${x.source}.${x.table}`) + (x.declared ? "" : " <i>(not declared)</i>"), chips(x.usedBy), chips(x.usedColumns)]))}`);
     sections.push("<h2>Models</h2>" + result.models.map((m) => {
       const head = `<h3 id="m-${esc(m.name)}">${esc(m.name)} <small>${esc(m.kind)} · ${esc(m.layer)} · ${esc(m.materialization)}${m.incremental ? " (" + esc(m.incremental.effective || "default") + ")" : ""}</small></h3><p class="meta">${esc(m.path)}</p>${m.description ? `<p>${esc(m.description)}</p>` : ""}<p><b>Built from:</b> ${chips([...m.upstream, ...m.upstreamSources.map((x) => x.slice(7))])}<br><b>Used by:</b> ${chips(m.downstream)}</p>`;
       if (m.kind === "seed") return head + `<p>Columns: ${chips(m.columns.map((c) => c.name))}</p>`;
