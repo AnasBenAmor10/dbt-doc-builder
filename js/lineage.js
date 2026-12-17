@@ -41,7 +41,7 @@
 
     /* --------------------------------------------------------------- queries */
     function evalQuery(q, env) {
-      if (q.type === "opaque") return { cols: [], starBases: [], opaque: true };
+      if (q.type === "opaque") return { cols: [], starBases: [], bases: [], opaque: true };
       const e2 = newEnv(env, env && env.outer);
       q.ctes.forEach((c) => {
         const lname = lc(c.name);
@@ -61,10 +61,12 @@
         const deps = []; let expr = c.expr;
         results.forEach((r) => { if (r.cols[i]) deps.push(...r.cols[i].deps); });
         const branches = results.map((r) => (r.cols[i] ? { expr: r.cols[i].expr, kind: r.cols[i].kind, deps: r.cols[i].deps.map((d) => ({ rel: d.rel, col: d.col })) } : null)).filter(Boolean);
-        return { name: c.name, deps: uniq(deps), expr: expr, kind: "union", dataType: c.dataType, branches };
+        const missing = [].concat(...results.map((r) => (r.cols[i] && r.cols[i].missing) || []));
+        return { name: c.name, deps: uniq(deps), expr: expr, kind: "union", dataType: c.dataType, branches, missing: missing.length ? missing : undefined };
       });
       const starBases = []; results.forEach((r) => r.starBases.forEach((b) => { if (!starBases.includes(b)) starBases.push(b); }));
-      return { cols, starBases };
+      const bases = []; results.forEach((r) => (r.bases || []).forEach((b) => { if (!bases.includes(b)) bases.push(b); }));
+      return { cols, starBases, bases };
     }
 
     /* ---------------------------------------------------------------- SELECT */
@@ -103,6 +105,10 @@
         scope.push({ names: new Set(names), rel, entry: f });
       });
 
+      // base relations (models, sources, external tables) this SELECT reads its rows from, through CTEs and subqueries
+      const bases = [];
+      scope.forEach((s) => entryBases(s).forEach((b) => { if (!bases.includes(b)) bases.push(b); }));
+
       // joins -> relationships
       scope.forEach((s) => {
         const j = s.entry.join;
@@ -134,9 +140,15 @@
         if (kind === "direct" && item.alias && name !== colName(ex.simple || "", ex.simpleQuoted)) kind = "rename";
         // read through a CTE or subquery: the value is copied as is, but if the name differs from every column it comes from, it is a rename
         if (kind === "direct" && ex.deps.length && ex.deps.every((d) => d.col !== name)) kind = "rename";
-        pushCol({ name, deps: ex.deps, expr: textOf(item.toks), kind, dataType: ex.dataType, dynamic, inner: ex.inner && ex.inner.length ? ex.inner : undefined });
+        if (ex.missing && ex.missing.length && !ex.deps.length) kind = "broken"; // every column it reads is missing from its input (removed or renamed upstream)
+        pushCol({ name, deps: ex.deps, expr: textOf(item.toks), kind, dataType: ex.dataType, dynamic, inner: ex.inner && ex.inner.length ? ex.inner : undefined, missing: ex.missing && ex.missing.length ? ex.missing : undefined });
       });
-      return { cols, starBases };
+      return { cols, starBases, bases };
+    }
+
+    function entryBases(entry) {
+      if (entry.rel.type === "base") return entry.rel.id === "this" ? [] : [entry.rel.id];
+      return (entry.rel.res && entry.rel.res.bases) || [];
     }
 
     function restoreName(n) { return restore(n, info); }
@@ -167,10 +179,10 @@
           const outName = item.rename[n] || n;
           if (repl[n]) {
             const ex = scanExpr(repl[n].toks, scope, env, {});
-            res.push({ name: outName, deps: ex.deps, expr: textOf(repl[n].toks), kind: ex.kind === "direct" ? (ex.innerKind || "rename") : ex.kind });
+            res.push({ name: outName, deps: ex.deps, expr: textOf(repl[n].toks), kind: ex.kind === "direct" ? (ex.innerKind || "rename") : ex.kind, missing: ex.missing && ex.missing.length ? ex.missing : undefined });
           } else {
             const src = s.rel.type === "derived" ? s.rel.res.cols.find((c) => c.name === n) : null;
-            res.push({ name: outName, deps: depsFromEntry(s, n), expr: src && src.expr && src.expr !== "*" ? src.expr : "*", kind: src && src.kind ? src.kind : "direct", dataType: src && src.dataType, fromStar: true });
+            res.push({ name: outName, deps: depsFromEntry(s, n), expr: src && src.expr && src.expr !== "*" ? src.expr : "*", kind: src && src.kind ? src.kind : "direct", dataType: src && src.dataType, fromStar: true, missing: src && src.missing });
           }
         });
       });
@@ -187,6 +199,7 @@
       return (entry.rel.res.starBases && entry.rel.res.starBases.length > 0) || !!entry.rel.res.opaque;
     }
     let lastInnerKind = null; // kind of the CTE / subquery column read by the last resolved reference
+    let missAcc = null; // references of the expression being scanned that match no column of the inputs (a removed or renamed column)
     let innerAcc = null; // columns of inner queries (CTEs, subqueries) read by the expression being scanned: kept to explain what happens inside a model
     function depsFromEntry(entry, name) {
       if (entry.rel.type === "base") {
@@ -195,6 +208,7 @@
       }
       const c = entry.rel.res.cols.find((x) => x.name === name);
       if (c) lastInnerKind = c.kind;
+      if (c && c.missing && missAcc) missAcc.push(...c.missing);
       if (c && innerAcc && (c.branches || c.inner || c.kind !== "direct")) innerAcc.push({ name: c.name, kind: c.kind, expr: c.expr, branches: c.branches, inner: c.inner });
       if (c) return c.deps.slice();
       const bases = entry.rel.res.starBases || [];
@@ -231,6 +245,11 @@
         if (pick && (entryHas(pick, name) || entryOpen(pick))) r = depsFromEntry(pick, name);
       }
       if (r === null) {
+        if (missAcc) {
+          const pool = qualifier ? scope.filter((s) => s.names.has(lc(qualifier))) : scope;
+          const inputs = []; pool.forEach((s) => entryBases(s).forEach((b) => { if (!inputs.includes(b)) inputs.push(b); }));
+          missAcc.push({ ref: restore((qualifier ? qualifier + "." : "") + rawName, info), col: name, inputs });
+        }
         unresolved.add(restore((qualifier ? qualifier + "." : "") + rawName, info));
         const names = scope.map((x) => [...x.names].filter((n) => !/^__/.test(n)).join("/") || x.rel.label).filter(Boolean).join(", ");
         if (!unresolvedWhy.has(qualifier ? lc(qualifier) : "(no qualifier)")) unresolvedWhy.set(qualifier ? lc(qualifier) : "(no qualifier)", names);
@@ -252,9 +271,12 @@
     const isIdTok = (t) => t && (t.t === "id" || t.t === "qid");
 
     function scanExpr(toks, scope, env, opts) {
-      const prev = innerAcc; innerAcc = [];
-      try { const r = scanExprCore(toks, scope, env, opts); const seenI = new Set(); r.inner = innerAcc.filter((x) => { const k = x.name + "|" + x.expr; if (seenI.has(k)) return false; seenI.add(k); return true; }); return r; }
-      finally { innerAcc = prev; }
+      const prev = innerAcc, prevMiss = missAcc; innerAcc = []; missAcc = [];
+      try {
+        const r = scanExprCore(toks, scope, env, opts); const seenI = new Set(); r.inner = innerAcc.filter((x) => { const k = x.name + "|" + x.expr; if (seenI.has(k)) return false; seenI.add(k); return true; });
+        const seenM = new Set(); r.missing = missAcc.filter((x) => { if (seenM.has(x.ref)) return false; seenM.add(x.ref); return true; });
+        return r;
+      } finally { innerAcc = prev; missAcc = prevMiss; }
     }
     function scanExprCore(toks, scope, env, opts) {
       const deps = [];
@@ -340,6 +362,13 @@
         if (/^__(REF|SRC)__/.test(last.v) || last.v === "__THIS__") continue;
         if (loopJx(last.v)) { flags.loop = true; continue; } // a column whose name comes from a Jinja loop variable: unknown without dbt
         deps.push(...resolveCol(qual, last.v, scope, env, last.t === "qid"));
+      }
+
+      // count(*), count(1), row_number() over (): no column is read, but the value depends on the rows of the inputs.
+      // Keep a table-level dependency ("*") on each relation the rows come from, so impact analysis finds these columns.
+      if ((flags.agg || flags.window) && !deps.length && refHits === hits0 && !(missAcc && missAcc.length)) {
+        const seenB = new Set();
+        scope.forEach((s) => entryBases(s).forEach((b) => { if (!seenB.has(b)) { seenB.add(b); deps.push({ rel: b, col: "*", rows: true }); } }));
       }
 
       let kind;

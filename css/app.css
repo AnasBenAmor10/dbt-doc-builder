@@ -188,6 +188,9 @@ a.chip:hover{border-color:var(--c-stg)}
 .pill{font-size:11.5px;border-radius:6px;padding:1px 8px;border:1px solid var(--line2);color:var(--muted);background:var(--surface)}
 .kind-direct,.kind-rename{color:var(--tx-mrt)}.kind-aggregation,.kind-window{color:var(--tx-int)}
 .kind-expression,.kind-macro,.kind-cast,.kind-union,.kind-subquery{color:var(--tx-stg)}.kind-constant,.kind-unknown{color:var(--muted)}
+.kind-broken{color:var(--red);font-weight:600}
+.broken-note{margin:8px 0;padding:8px 12px;border-radius:8px;border:1px solid color-mix(in srgb,var(--red) 40%,var(--line));background:color-mix(in srgb,var(--red) 8%,var(--surface));color:var(--ink)}
+.broken-note b:first-child{color:var(--red)}
 
 /* ---------- statistics */
 .bar{display:flex;align-items:center;gap:12px;margin:8px 0}
@@ -219,6 +222,7 @@ svg.dag .node.lay-snapshots rect.bar{fill:var(--c-snap)}svg.dag .node.lay-seeds 
 svg.dag .node.n-final rect:not(.bar){stroke:var(--c-mrt);stroke-width:2}
 svg.dag .node:focus-visible rect:not(.bar),svg.dag .node.sel rect:not(.bar){stroke:var(--ink);stroke-width:2.6}svg.dag .node.dim{opacity:.25}
 svg.dag .node.n-typechg rect:not(.bar){stroke:var(--c-snap);stroke-width:2.6}
+svg.dag .node.n-broken rect:not(.bar){stroke:var(--red);stroke-width:2.6;stroke-dasharray:5 3}
 svg.dag .node.n-typeunk{opacity:.6}svg.dag .node.n-typeunk rect:not(.bar){stroke-dasharray:5 4}
 .legend{display:flex;gap:16px;flex-wrap:wrap;color:var(--muted);font-size:12.5px;margin:8px 0}
 .legend i.sw{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-2px}
@@ -372,3 +376,8 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 .gs-code i{display:inline-block;width:34px;color:var(--muted);font-style:normal;user-select:none}
 .gs-note,.gs-empty{padding:8px 10px;margin:0}
 @media (max-width:820px){body.in-app .gsearch{flex-basis:100%;max-width:none}.gs-panel{grid-template-columns:1fr;height:min(560px,75vh);overflow:auto}.gs-list{border-right:0;border-bottom:1px solid var(--line);max-height:240px}}
+
+/* ---------- notice when another project is being loaded over an open one */
+.load-note{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:8px 14px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);color:var(--muted)}
+.load-note.err{color:var(--ink);border-color:color-mix(in srgb,var(--red) 40%,var(--line));background:color-mix(in srgb,var(--red) 8%,var(--surface))}
+.gs-ty.ty-seed{color:var(--c-seed)}

@@ -48,8 +48,10 @@
   function build(result) {
     const entries = [];
     const modelLabel = (m) => m.name;
+    // "staging · staging" says nothing: the folder is shown alone when it starts with the layer
+    const whereOf = (m) => { const f = m.folder || "", l = m.layer || ""; return !f || f === l ? l : !l || f.split("/")[0] === l ? f : l + " · " + f; };
     result.models.forEach((m) => {
-      entries.push({ type: "model", model: m.name, name: m.name, alt: [m.tableName, m.path], where: [m.layer, m.folder].filter(Boolean).join(" · "), desc: m.description || "", tags: m.tags || [], layer: m.layer, kind: m.kind });
+      entries.push({ type: m.kind === "seed" ? "seed" : "model", model: m.name, name: m.name, alt: [m.tableName, m.path], where: whereOf(m), desc: m.description || "", tags: m.tags || [], layer: m.layer, kind: m.kind });
       (m.columns || []).forEach((c) => entries.push({ type: "column", model: m.name, name: c.name, alt: [], where: modelLabel(m), desc: c.description || "", dataType: c.dataType || "", kindCol: c.kind, expr: c.expr || "", layer: m.layer, isSource: false }));
     });
     (result.sources || []).forEach((s) => {
@@ -64,8 +66,8 @@
     return { entries, code, hasCode: code.length > 0 };
   }
 
-  const LABELS = { model: "Models", source: "Source tables", column: "Columns", code: "Code", tag: "Tags" };
-  const ORDER = ["model", "source", "column", "tag", "code"];
+  const LABELS = { model: "Models", seed: "Seeds", source: "Source tables", column: "Columns", code: "Code", tag: "Tags" };
+  const ORDER = ["model", "seed", "source", "column", "tag", "code"];
 
   function run(index, query, opts) {
     const o = opts || {}, mode = o.mode === "exact" ? "exact" : "tolerant", limit = o.limit || 30;
@@ -74,7 +76,7 @@
     const hits = [];
     index.entries.forEach((e) => {
       let best = score(e.name, q, mode), field = "name";
-      if (e.type === "column" && best) best -= 3; // a model or a source named like this comes before the same column name repeated everywhere
+      if (e.type === "column" && best) best -= 3; // a model, a seed or a source named like this comes before the same column name repeated everywhere
       (e.alt || []).forEach((a) => { const s = a ? score(a, q, mode) * 0.85 : 0; if (s > best) { best = s; field = "alias"; } });
       (e.tags || []).forEach((t) => { const s = score(t, q, mode) * 0.6; if (s > best) { best = s; field = "tag"; } });
       if (e.desc) { const s = score(e.desc, q, "exact") * 0.4; if (s > best) { best = s; field = "description"; } }

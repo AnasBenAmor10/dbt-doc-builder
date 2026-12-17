@@ -287,7 +287,7 @@
       if (n.kind === "seed") { analyzed.set(n.name, { columns: n.columns, starBases: [] }); return; }
       const a = lin.analyzeModel(n.parsed, ctx);
       analyzed.set(n.name, a);
-      n.columns = a.columns.map((c) => ({ name: c.name, deps: c.deps, kind: c.kind, expr: c.expr, dataType: c.dataType || "", origin: "sql", dynamic: !!c.dynamic, inner: c.inner, branches: c.branches }));
+      n.columns = a.columns.map((c) => ({ name: c.name, deps: c.deps, kind: c.kind, expr: c.expr, dataType: c.dataType || "", origin: "sql", dynamic: !!c.dynamic, inner: c.inner, branches: c.branches, missing: c.missing }));
       n.starBases = a.starBases;
       n.joins = a.joins;
       n.warnings = n.parsed.warnings.concat(a.warnings);
@@ -327,9 +327,10 @@
       });
       ycols.forEach((y) => {
         const viaStar = n.starBases && n.starBases.length ? n.starBases.map((b) => ({ rel: b, col: y.name, ambiguous: n.starBases.length > 1 || undefined })) : [];
-        n.columns.push({ name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" });
+        const col = { name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" };
+        n.columns.push(col);
         viaStar.forEach((d) => note(d.rel, d.col));
-        if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error) && !openLoops(n).length) n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`);
+        if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error) && !openLoops(n).length) { col.notProduced = true; n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`); }
       });
       if (openLoops(n).length) n.warnings.push(`A Jinja {% for %} loop (${openLoops(n).map((l) => `${l.variable} in ${l.iterable}`).join("; ")}) builds columns that can only be known by running dbt: they are not listed here. Add target/manifest.json (run dbt compile) for the exact columns and their lineage.`);
       if (n.parsed && n.parsed.error) n.warnings.push(`The SQL could not be read, so the ${n.columns.length} column(s) of this model come from its YAML and have no lineage`);
@@ -358,7 +359,7 @@
     }));
     if (undeclared.length) warnings.push(`${undeclared.length} source table(s) are used but not declared in any YAML file (their columns are unknown unless a later model uses them): ${undeclared.slice(0, 5).join("; ")}${undeclared.length > 5 ? "; …" : ""}`);
     inferred.forEach((set, rel) => { if (rel.startsWith("source:") && sources.has(rel)) set.forEach((c) => sources.get(rel).usedColumns.add(c)); });
-    nodes.forEach((n) => n.columns.forEach((c) => c.deps.forEach((d) => { if (d.rel.startsWith("source:") && sources.has(d.rel)) sources.get(d.rel).usedColumns.add(d.col); })));
+    nodes.forEach((n) => n.columns.forEach((c) => c.deps.forEach((d) => { if (!d.rows && d.rel.startsWith("source:") && sources.has(d.rel)) sources.get(d.rel).usedColumns.add(d.col); })));
     sources.forEach((s) => { s.usedColumns = [...s.usedColumns].sort(); });
     mstat.sourcesTotal = sources.size; mstat.sourcesTyped = [...sources.values()].filter((s) => s.columns.some((c) => c.dataType)).length;
 
@@ -386,6 +387,19 @@
         else { n.warnings.push(`ref('${r}') points to a model that is not in this project (package or missing)`); n.upstream.push(r); }
       });
       (n.parsed ? n.parsed.info.sources : []).forEach((s) => { const id = `source:${s.source}.${s.table}`; edges.push({ from: id, to: "model:" + n.name }); n.upstreamSources.push(id); });
+    });
+    // a seed that loads the table a source points at (seed raw_customers, source raw.customers with identifier raw_customers):
+    // dbt does not link them, but they are the same table, so the seed feeds every model that reads the source
+    nodes.forEach((n) => {
+      n.feedsSources = [];
+      if (n.kind !== "seed") return;
+      sources.forEach((so) => {
+        if (lc(so.identifier || so.table) !== lc(n.tableName)) return;
+        if (mf && n.dbSchema && so.schema && lc(n.dbSchema) !== lc(so.schema)) return; // the manifest says they live in different schemas
+        edges.push({ from: "model:" + n.name, to: so.id, kind: "seed" });
+        n.feedsSources.push(so.id); so.seed = n.name;
+        so.usedBy.forEach((u) => { if (nodes.has(u) && !downstream.get(n.name).includes(u)) downstream.get(n.name).push(u); });
+      });
     });
     nodes.forEach((n) => { n.downstream = downstream.get(n.name); n.isFinal = n.kind !== "seed" && n.downstream.length === 0; });
     const depthMemo = new Map();
@@ -426,7 +440,7 @@
       name: n.name, kind: n.kind, path: n.path, layer: n.layer, folder: n.folder, materialization: n.materialization, description: n.description,
       tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
       tags: n.tagList, uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
-      columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, isFinal: n.isFinal, depth: n.depth,
+      columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, feedsSources: n.feedsSources, isFinal: n.isFinal, depth: n.depth,
       sql: n.sql, warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
       transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
     })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
@@ -445,8 +459,10 @@
       sourceTables: sourceList.length,
       sourceTablesUsed: sourceList.filter((s) => s.usedBy.length).length,
       sourceTablesUnused: sourceList.filter((s) => !s.usedBy.length).length,
-      columns: real.reduce((a, m) => a + m.columns.length, 0),
-      columnsDocumented: real.reduce((a, m) => a + m.columns.filter((c) => c.documented).length, 0),
+      // a column declared in YAML that the SQL does not produce does not exist in the table: it is counted apart
+      columns: real.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced).length, 0),
+      columnsNotProduced: real.reduce((a, m) => a + m.columns.filter((c) => c.notProduced).length, 0),
+      columnsDocumented: real.reduce((a, m) => a + m.columns.filter((c) => c.documented && !c.notProduced).length, 0),
       modelsDocumented: real.filter((m) => m.description).length,
       tests: models.reduce((a, m) => a + allTests(m), 0) + sourceList.reduce((a, s) => a + s.tests.length + s.columns.reduce((b, c) => b + c.tests.length, 0), 0),
       finalModels: real.filter((m) => m.isFinal).length,
@@ -485,15 +501,17 @@
       if (rel.startsWith("model:")) {
         const m = result.modelMap.get(rel.slice(6));
         base.label = rel.slice(6); base.tableName = (m && m.tableName) || base.label; base.type = m ? (m.kind === "seed" ? "seed" : "model") : "ext";
-        const c = m && m.columns.find((x) => x.name === col);
-        if (c) { base.kind = c.kind; base.expr = c.expr; base.dataType = c.dataType; base.description = c.description; base.inner = c.inner; base.branches = c.branches; }
+        if (col === "*") base.rows = true; // the rows of this relation (count(*) & co), not one of its columns
+        const c = col === "*" ? null : m && m.columns.find((x) => x.name === col);
+        if (c) { base.kind = c.kind; base.expr = c.expr; base.dataType = c.dataType; base.description = c.description; base.inner = c.inner; base.branches = c.branches; if (c.missing && c.missing.length) base.missing = c.missing; }
         nodes.set(id, base);
         if (!m || m.kind === "seed") { leaves.push(base); return id; }
         if (stack.has(id)) return id;
         stack.add(id);
-        const deps = c ? c.deps : [];
+        // the rows of a model come from the rows of the models and sources it reads
+        const deps = c ? c.deps : col === "*" && m ? m.upstream.filter((u) => result.modelMap.has(u)).map((u) => ({ rel: "model:" + u, col: "*", rows: true })).concat((m.upstreamSources || []).map((x) => ({ rel: x, col: "*", rows: true }))) : [];
         if (!deps.length) leaves.push(Object.assign(base, { type: base.type === "model" ? "model-noparent" : base.type }));
-        deps.forEach((d) => { const pid = walk(d.rel, d.col, depth + 1, stack); edges.push({ from: pid, to: id, kind: c.kind, ambiguous: !!d.ambiguous }); base.deps.push(pid); });
+        deps.forEach((d) => { const pid = walk(d.rel, d.col, depth + 1, stack); edges.push({ from: pid, to: id, kind: c ? c.kind : "rows", ambiguous: !!d.ambiguous }); base.deps.push(pid); });
         stack.delete(id);
         return id;
       }
@@ -502,6 +520,7 @@
       base.tableName = so ? `${so.source}.${so.identifier || so.table}` : base.label;
       const sc = so && so.columns.find((x) => x.name === col);
       if (sc && sc.dataType) base.dataType = sc.dataType;
+      if (col === "*") base.rows = true;
       base.type = rel.startsWith("source:") ? "source" : "ext";
       nodes.set(id, base); leaves.push(base);
       return id;
@@ -569,6 +588,13 @@
     })));
     const down = new Map();
     result.edges.forEach((e) => { if (!down.has(e.from)) down.set(e.from, []); down.get(e.from).push(e.to); });
+    // the rows ("*") of a model depend on the rows of everything it reads: count(*) downstream is reached through them
+    result.edges.forEach((e) => {
+      if (!e.to.startsWith("model:")) return;
+      const k = e.from + "|*";
+      if (!fwd.has(k)) fwd.set(k, []);
+      fwd.get(k).push({ model: e.to.slice(6), col: "*" });
+    });
     const g = { fwd, down };
     fwdCache.set(result, g);
     return g;
@@ -579,7 +605,7 @@
     const hops = new Map(), pred = new Map(); let frontier = [rel], level = 0; const seen = new Set([rel]);
     while (frontier.length) {
       level++; const next = [];
-      frontier.forEach((x) => (down.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); hops.set(y.slice(6), level); pred.set(y, x); next.push(y); } }));
+      frontier.forEach((x) => (down.get(x) || []).forEach((y) => { if (!seen.has(y)) { seen.add(y); if (y.startsWith("model:")) hops.set(y.slice(6), level); pred.set(y, x); next.push(y); } }));
       frontier = next;
     }
     // column level: every column whose value is built from the target
@@ -587,14 +613,18 @@
     if (col) seeds = [col];
     else if (rel.startsWith("model:")) { const m = result.modelMap.get(rel.slice(6)); seeds = m ? m.columns.map((c) => c.name) : []; }
     else { const s = result.sourceMap.get(rel); seeds = s ? [...new Set(s.columns.map((c) => c.name).concat(s.usedColumns))] : []; }
+    if (!col) seeds.push("*"); // the whole table changes: what counts its rows is affected too
     const cols = new Map(); // "model|col" -> {model, col, hops, from}
-    let fr = seeds.map((c) => ({ key: rel + "|" + c, h: 0, from: c })); const vis = new Set(fr.map((x) => x.key));
+    // a seed behind a source: its columns are the source's columns
+    const tm = rel.startsWith("model:") ? result.modelMap.get(rel.slice(6)) : null;
+    const bridged = [rel].concat(tm && tm.feedsSources ? tm.feedsSources : []);
+    let fr = []; bridged.forEach((r) => seeds.forEach((c) => fr.push({ key: r + "|" + c, h: 0, from: c }))); const vis = new Set(fr.map((x) => x.key));
     while (fr.length) {
       const next = [];
       fr.forEach((x) => (fwd.get(x.key) || []).forEach((t) => {
         const k = "model:" + t.model + "|" + t.col;
         if (vis.has(k)) return; vis.add(k);
-        cols.set(t.model + "|" + t.col, { model: t.model, col: t.col, hops: x.h + 1, from: x.from });
+        if (t.col !== "*") cols.set(t.model + "|" + t.col, { model: t.model, col: t.col, hops: x.h + 1, from: x.from === "*" ? "(rows)" : x.from });
         next.push({ key: k, h: x.h + 1, from: x.from });
       }));
       fr = next;
