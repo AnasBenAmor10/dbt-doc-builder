@@ -10,6 +10,9 @@
   void D;
 
   const lc = (s) => String(s).toLowerCase();
+  // a column name from YAML or a seed header: plain names are not case sensitive; "Order ID" or quote: true keeps its spelling
+  const PLAIN = /^[A-Za-z_][A-Za-z0-9_$]*$/;
+  const yamlColName = (c) => { const v = String(c.name); return (c.quote === true || !PLAIN.test(v)) && !(PLAIN.test(v) && (v === v.toUpperCase() || v === v.toLowerCase())) ? v : v.toLowerCase(); };
   const IGNORED = /(^|\/)(target|dbt_packages|dbt_modules|node_modules|\.git|logs|venv|\.venv)\//;
 
   function dirname(p) { const i = p.lastIndexOf("/"); return i < 0 ? "" : p.slice(0, i); }
@@ -78,6 +81,19 @@
     const projFile = files.find((f) => f.path === "dbt_project.yml");
     if (projFile) projectCfg = yaml.parse(projFile.text) || {};
     const projectName = projectCfg.name || (rootDir ? basename(rootDir) : "dbt_project");
+
+    /* ---- {% docs name %} ... {% enddocs %} blocks (.md files): descriptions written as {{ doc("name") }} point to them */
+    const docBlocks = new Map();
+    files.filter((f) => /\.md$/i.test(f.path)).forEach((f) => {
+      String(f.text).replace(/\{%-?\s*docs\s+([A-Za-z0-9_]+)\s*-?%\}([\s\S]*?)\{%-?\s*enddocs\s*-?%\}/g, (_, n, body) => { if (!docBlocks.has(n)) docBlocks.set(n, body.trim()); return _; });
+    });
+    const DOC_RE = /\{\{-?\s*doc\s*\(\s*(['"])([^'"]+)\1\s*(?:,\s*(['"])([^'"]+)\3\s*)?\)\s*-?\}\}/g;
+    const unresolvedDocs = new Set();
+    const resolveDocs = (text) => (typeof text === "string" && text.indexOf("doc") >= 0 ? text.replace(DOC_RE, (m, q, a, q2, b) => {
+      const name = b || a; // doc('name') or doc('package', 'name')
+      if (docBlocks.has(name)) return docBlocks.get(name);
+      unresolvedDocs.add(name); return m;
+    }) : text || "");
     let mf = manifestObj ? man.create(manifestObj, catalogObj, projectCfg.name || "") : null;
     if (mf && mf.mismatch) { warnings.push(`target/manifest.json belongs to another project ("${mf.mismatch}"); it was ignored.`); mf = null; }
     const mstat = { catalogNodes: mf ? mf.catalogCounts().nodes : 0, catalogSources: mf ? mf.catalogCounts().sources : 0, sourcesTyped: 0, sourcesTotal: 0, adapter: mf ? mf.adapter : "", manifest: !!mf, catalog: !!(mf && mf.hasCatalog), compiledModels: 0, rawModels: 0, version: mf ? mf.version : "" };
@@ -95,6 +111,17 @@
       let node = tree, val = tree["+" + key] || tree[key] || null;
       for (const s of segs) { node = node && node[s]; if (!node || typeof node !== "object") break; if (node["+" + key] || node[key]) val = node["+" + key] || node[key]; }
       return typeof val === "string" ? val : null;
+    }
+
+    function configValueFor(relPath, key) { // like configFor, for any value (enabled: false is a boolean)
+      const tree = projectCfg.models && (projectCfg.models[projectName] || projectCfg.models);
+      if (!tree || typeof tree !== "object") return undefined;
+      const base = under(relPath, modelPaths);
+      const segs = dirname(relPath).slice(base ? base.length : 0).split("/").filter(Boolean);
+      const pick = (o) => (Object.prototype.hasOwnProperty.call(o, "+" + key) ? o["+" + key] : Object.prototype.hasOwnProperty.call(o, key) && typeof o[key] !== "object" ? o[key] : undefined);
+      let node = tree, val = pick(tree);
+      for (const sg of segs) { node = node && node[sg]; if (!node || typeof node !== "object") break; const v = pick(node); if (v !== undefined) val = v; }
+      return val;
     }
 
     function tagsFor(relPath) { // +tags set in dbt_project.yml for the folders above the model (they add up)
@@ -115,10 +142,10 @@
       const y = yaml.parse(f.text);
       if (!y || typeof y !== "object") { warnings.push(`YAML not readable: ${f.path}`); return; }
       const colsOf = (cols) => (Array.isArray(cols) ? cols : []).filter((c) => c && c.name).map((c) => ({
-        name: lc(c.name), description: c.description || "", dataType: c.data_type || c.dataType || "",
+        name: yamlColName(c), description: resolveDocs(c.description), dataType: c.data_type || c.dataType || "",
         tests: normalizeTests(c.tests || c.data_tests), meta: c.meta || {},
       }));
-      const entry = (m) => ({ tags: toTags(m.tags).concat(toTags(m.config && m.config.tags)), name: m.name, description: m.description || "", columns: colsOf(m.columns), tests: normalizeTests(m.tests || m.data_tests), config: m.config || {}, file: f.path, meta: m.meta || {} });
+      const entry = (m) => ({ tags: toTags(m.tags).concat(toTags(m.config && m.config.tags)), name: m.name, description: resolveDocs(m.description), columns: colsOf(m.columns), tests: normalizeTests(m.tests || m.data_tests), config: m.config || {}, file: f.path, meta: m.meta || {} });
       (Array.isArray(y.models) ? y.models : []).forEach((m) => { if (m && m.name) ymlModels[m.name] = entry(m); });
       (Array.isArray(y.seeds) ? y.seeds : []).forEach((m) => { if (m && m.name) ymlSeeds[m.name] = entry(m); });
       (Array.isArray(y.snapshots) ? y.snapshots : []).forEach((m) => { if (m && m.name) ymlSnaps[m.name] = entry(m); });
@@ -128,14 +155,14 @@
           if (!t || !t.name) return;
           const id = `source:${s.name}.${t.name}`;
           sources.set(id, {
-            id, source: s.name, table: t.name, identifier: t.identifier || t.name, description: t.description || "", sourceDescription: s.description || "",
+            id, source: s.name, table: t.name, identifier: t.identifier || t.name, description: resolveDocs(t.description), sourceDescription: resolveDocs(s.description),
             database: s.database || s.catalog || "", schema: s.schema || s.name, loader: s.loader || "", file: f.path, declared: true,
             columns: colsOf(t.columns), tests: normalizeTests(t.tests || t.data_tests), usedBy: [], usedColumns: new Set(), tags: toTags(s.tags).concat(toTags(s.config && s.config.tags), toTags(t.tags), toTags(t.config && t.config.tags)),
             freshness: parseFreshness(s, t), loadedAtField: (parseFreshness(s, t) || {}).loadedAtField || t.loaded_at_field || s.loaded_at_field || "",
           });
         });
       });
-      (Array.isArray(y.exposures) ? y.exposures : []).forEach((e) => { if (e && e.name) exposures.push({ name: e.name, type: e.type || "", owner: e.owner && (e.owner.name || e.owner.email) || "", description: e.description || "", dependsOn: [].concat(e.depends_on || []).map((x) => refName(x) || (srcName(x) && `${srcName(x).source}.${srcName(x).table}`)).filter(Boolean) }); });
+      (Array.isArray(y.exposures) ? y.exposures : []).forEach((e) => { if (e && e.name) exposures.push({ name: e.name, type: e.type || "", owner: e.owner && (e.owner.name || e.owner.email) || "", description: resolveDocs(e.description), dependsOn: [].concat(e.depends_on || []).map((x) => refName(x) || (srcName(x) && `${srcName(x).source}.${srcName(x).table}`)).filter(Boolean) }); });
     });
 
     if (mf) mf.sources().forEach((ms) => { // sources known to dbt but not (or only partly) declared in the YAML files
@@ -174,7 +201,7 @@
     });
     files.filter((f) => f.path.endsWith(".csv") && under(f.path, seedPaths)).forEach((f) => {
       const header = f.text.split(/\r?\n/)[0] || "";
-      const cols = header.split(",").map((c) => lc(c.trim().replace(/^["']|["']$/g, ""))).filter(Boolean);
+      const cols = header.split(",").map((c) => yamlColName({ name: c.trim().replace(/^["']|["']$/g, "") })).filter(Boolean);
       addNode({ name: stem(f.path), kind: "seed", path: f.path, folder: dirname(f.path.slice(under(f.path, seedPaths).length + 1)), sql: "", parsed: null, config: {}, columns: cols.map((c) => ({ name: c, deps: [], kind: "seed", expr: "", origin: "csv" })), warnings: [], joins: [], starBases: [] });
     });
 
@@ -206,7 +233,17 @@
       n.layer = lay || (/^stg_/.test(n.name) ? "staging" : /^int_/.test(n.name) ? "intermediate" : /^(fct|dim|fact|mart)_/.test(n.name) ? "marts" : "models");
       if (n.kind === "seed") n.layer = "seeds"; if (n.kind === "snapshot") n.layer = "snapshots";
     });
-    Object.keys(ymlModels).forEach((k) => { if (!nodes.has(k)) warnings.push(`Model ${k} is described in ${ymlModels[k].file} but no SQL file was found.`); });
+    /* ---- models switched off with enabled=false (in the SQL config, the YAML or dbt_project.yml): dbt does not build them */
+    const disabled = [];
+    nodes.forEach((n) => {
+      if (n.kind === "seed") return;
+      const sqlEn = n.config.enabled, ymlEn = n.yml && n.yml.config ? n.yml.config.enabled : undefined;
+      const en = sqlEn !== undefined ? sqlEn : ymlEn !== undefined && ymlEn !== null ? ymlEn : configValueFor(n.path, "enabled");
+      if (en === false || en === "false" || en === "False") disabled.push(n.name);
+    });
+    disabled.forEach((name) => nodes.delete(name));
+    if (disabled.length) warnings.push(`${disabled.length} model(s) are switched off with enabled=false and were left out, as dbt does: ${disabled.join(", ")}.`);
+    Object.keys(ymlModels).forEach((k) => { if (!nodes.has(k) && !disabled.includes(k)) warnings.push(`Model ${k} is described in ${ymlModels[k].file} but no SQL file was found.`); });
 
     /* ---- edges + topological order */
     const refsOf = (n) => (n.parsed ? n.parsed.info.refs : []);
@@ -272,6 +309,7 @@
       }
     }
 
+    const openLoops = (n) => (n.parsed && !n.compiled && n.parsed.info.loops) || [];
     const catMemo = new Map();
     const catTypes = (n) => { if (!catMemo.has(n.name)) catMemo.set(n.name, new Map(mf.catalogCols(n.kind, n.name).map((c) => [c.name, c.dataType]))); return catMemo.get(n.name); };
     /* yml descriptions, types, tests merged on columns; yml-only columns added */
@@ -291,8 +329,9 @@
         const viaStar = n.starBases && n.starBases.length ? n.starBases.map((b) => ({ rel: b, col: y.name, ambiguous: n.starBases.length > 1 || undefined })) : [];
         n.columns.push({ name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" });
         viaStar.forEach((d) => note(d.rel, d.col));
-        if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error)) n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`);
+        if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error) && !openLoops(n).length) n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`);
       });
+      if (openLoops(n).length) n.warnings.push(`A Jinja {% for %} loop (${openLoops(n).map((l) => `${l.variable} in ${l.iterable}`).join("; ")}) builds columns that can only be known by running dbt: they are not listed here. Add target/manifest.json (run dbt compile) for the exact columns and their lineage.`);
       if (n.parsed && n.parsed.error) n.warnings.push(`The SQL could not be read, so the ${n.columns.length} column(s) of this model come from its YAML and have no lineage`);
     });
 
@@ -427,6 +466,7 @@
       sqlWarnings: real.reduce((a, m) => a + m.warnings.length, 0),
     };
 
+    if (unresolvedDocs.size) warnings.push(`${unresolvedDocs.size} {{ doc() }} block(s) are used in descriptions but no {% docs %} block with that name was found in the .md files: ${[...unresolvedDocs].slice(0, 5).join(", ")}${unresolvedDocs.size > 5 ? ", …" : ""}.`);
     const result = { precision: mstat, project: { name: projectName, root: rootDir, dbtVersion: mstat.version || projectCfg["require-dbt-version"] || "", profile: projectCfg.profile || "" }, models, modelMap, sources: sourceList, sourceMap, edges, relationships, exposures, stats, warnings };
     result.trace = (model, col) => traceColumn(result, model, col);
     return result;

@@ -5,26 +5,21 @@
   "use strict";
   const SQL = (root.DbtDoc && root.DbtDoc.sql) || require("./sql.js");
   const Parser = SQL.Parser;
+  const colName = SQL.colName;
 
   const AGG = new Set(["SUM", "COUNT", "AVG", "MIN", "MAX", "MEDIAN", "LISTAGG", "ARRAY_AGG", "OBJECT_AGG", "STDDEV", "STDDEV_POP", "STDDEV_SAMP", "VARIANCE", "VAR_POP", "VAR_SAMP", "ANY_VALUE", "BOOLOR_AGG", "BOOLAND_AGG", "COUNT_IF", "APPROX_COUNT_DISTINCT", "MODE", "PERCENTILE_CONT", "PERCENTILE_DISC", "HLL", "BITAND_AGG", "BITOR_AGG", "STRING_AGG", "ARRAYAGG", "MIN_BY", "MAX_BY"]);
   const DATEPART_FN = new Set(["DATEADD", "DATEDIFF", "DATE_TRUNC", "TIMESTAMPADD", "TIMESTAMPDIFF", "EXTRACT", "DATE_PART", "DATEPART", "TIMEADD", "TIMEDIFF", "LAST_DAY", "TRUNC", "TIME_SLICE", "DAYNAME", "MONTHNAME"]);
   const DATEPARTS = new Set(["YEAR", "YEARS", "YY", "YYYY", "QUARTER", "QUARTERS", "MONTH", "MONTHS", "MON", "WEEK", "WEEKS", "DAY", "DAYS", "DD", "HOUR", "HOURS", "HH", "MINUTE", "MINUTES", "MI", "SECOND", "SECONDS", "SS", "MILLISECOND", "MICROSECOND", "NANOSECOND", "EPOCH", "EPOCH_SECOND", "DOW", "DOY", "DAYOFWEEK", "DAYOFYEAR", "WEEKOFYEAR", "YEAROFWEEK", "TIMEZONE_HOUR"]);
   const RESERVED = new Set(["CASE", "WHEN", "THEN", "ELSE", "END", "AND", "OR", "NOT", "IN", "IS", "NULL", "LIKE", "ILIKE", "RLIKE", "REGEXP", "BETWEEN", "OVER", "PARTITION", "BY", "ORDER", "ROWS", "RANGE", "UNBOUNDED", "PRECEDING", "FOLLOWING", "CURRENT", "ROW", "DISTINCT", "AS", "FILTER", "WITHIN", "GROUP", "TRUE", "FALSE", "INTERVAL", "ASC", "DESC", "NULLS", "FIRST", "LAST", "ESCAPE", "ALL", "ANY", "SOME", "EXISTS", "IGNORE", "RESPECT", "COLLATE", "SIMILAR", "TO", "FROM", "FOR", "USING", "WITHOUT", "ZONE", "LATERAL", "EXCLUDE", "REPLACE", "RENAME"]);
   const NILADIC = new Set(["CURRENT_DATE", "CURRENT_TIMESTAMP", "CURRENT_TIME", "LOCALTIMESTAMP", "LOCALTIME", "SYSDATE", "CURRENT_USER", "CURRENT_ROLE", "CURRENT_DATABASE", "CURRENT_SCHEMA", "CURRENT_WAREHOUSE", "CURRENT_REGION", "CURRENT_VERSION"]);
+  const STRONG_KINDS = new Set(["aggregation", "window", "expression", "cast", "macro", "subquery", "constant", "flatten"]);
   const FLATTEN_COLS = ["seq", "key", "path", "index", "value", "this"];
 
   const key = (d) => d.rel + "|" + d.col;
   function uniq(deps) { const seen = new Set(), out = []; deps.forEach((d) => { const k = key(d); if (!seen.has(k)) { seen.add(k); out.push(d); } else if (d.ambiguous) { /* keep first */ } }); return out; }
   const lc = (s) => String(s).toLowerCase();
 
-  function restore(text, info) {
-    return text
-      .replace(/__REF__[A-Za-z0-9_]+/g, (m) => (info.placeholders[m] ? `{{ ref('${info.placeholders[m].name}') }}` : m))
-      .replace(/__SRC__[A-Za-z0-9_]+/g, (m) => (info.placeholders[m] ? `{{ source('${info.placeholders[m].source}', '${info.placeholders[m].table}') }}` : m))
-      .replace(/__JX(\d+)__/g, (m, n) => (info.jx[+n] ? `{{ ${info.jx[+n].text} }}` : m))
-      .replace(/'__VAR__'/g, "{{ var(...) }}")
-      .replace(/__THIS__/g, "{{ this }}");
-  }
+  const restore = (text, info) => SQL.restorePlaceholders(text, info);
 
   /**
    * parsed: result of sql.parse(raw)
@@ -36,6 +31,7 @@
     const out = { columns: [], starBases: [], joins: [], warnings: [], unresolved: [] };
     if (!parsed.ast) return out;
 
+    const loopJx = (v) => { const m = String(v).match(/__JX(\d+)__/g); return !!m && m.some((x) => { const j = info.jx[+x.slice(4, -2)]; return j && j.loopVar; }); };
     const textOf = (toks) => (toks.length ? restore(sql.slice(toks[0].s, toks[toks.length - 1].e).replace(/\s+/g, " ").trim(), info) : "");
     const unresolved = new Set();
 
@@ -126,16 +122,18 @@
           return;
         }
         const ex = scanExpr(item.toks, scope, env, { select: true });
-        let name = item.alias ? lc(restoreName(item.alias)) : null;
+        let name = item.alias ? (/__JX\d+__/.test(item.alias) ? restoreName(item.alias) : colName(item.alias, item.aliasQuoted)) : null;
         let dynamic = false;
         if (item.alias && /__JX\d+__/.test(item.alias)) { dynamic = true; }
+        if (!name && ex.loopName) { name = restoreName(ex.loopName); dynamic = true; } // order_payments.{{ payment_method }}_amount in a loop dbt alone can expand
         if (!name) {
-          name = ex.simple ? lc(ex.simple) : `_expr_${idx + 1}`;
+          name = ex.simple ? colName(ex.simple, ex.simpleQuoted) : `_expr_${idx + 1}`;
         }
         let kind = ex.kind;
-        if (kind === "direct" && item.alias && lc(item.alias) !== lc(ex.simple || "")) kind = "rename";
+        if (kind === "direct" && ex.innerKind) kind = ex.innerKind; // read through a CTE or subquery: keep what was done there (sum, window, cast...)
+        if (kind === "direct" && item.alias && name !== colName(ex.simple || "", ex.simpleQuoted)) kind = "rename";
         // read through a CTE or subquery: the value is copied as is, but if the name differs from every column it comes from, it is a rename
-        if (kind === "direct" && ex.deps.length && ex.deps.every((d) => lc(d.col) !== name)) kind = "rename";
+        if (kind === "direct" && ex.deps.length && ex.deps.every((d) => d.col !== name)) kind = "rename";
         pushCol({ name, deps: ex.deps, expr: textOf(item.toks), kind, dataType: ex.dataType, dynamic, inner: ex.inner && ex.inner.length ? ex.inner : undefined });
       });
       return { cols, starBases };
@@ -169,7 +167,7 @@
           const outName = item.rename[n] || n;
           if (repl[n]) {
             const ex = scanExpr(repl[n].toks, scope, env, {});
-            res.push({ name: outName, deps: ex.deps, expr: textOf(repl[n].toks), kind: ex.kind === "direct" ? "rename" : ex.kind });
+            res.push({ name: outName, deps: ex.deps, expr: textOf(repl[n].toks), kind: ex.kind === "direct" ? (ex.innerKind || "rename") : ex.kind });
           } else {
             const src = s.rel.type === "derived" ? s.rel.res.cols.find((c) => c.name === n) : null;
             res.push({ name: outName, deps: depsFromEntry(s, n), expr: src && src.expr && src.expr !== "*" ? src.expr : "*", kind: src && src.kind ? src.kind : "direct", dataType: src && src.dataType, fromStar: true });
@@ -188,6 +186,7 @@
       if (entry.rel.type === "base") { const c = ctx.columnsOf(entry.rel.id); return !c || !c.cols || !!c.partial || (c.starBases && c.starBases.length > 0); }
       return (entry.rel.res.starBases && entry.rel.res.starBases.length > 0) || !!entry.rel.res.opaque;
     }
+    let lastInnerKind = null; // kind of the CTE / subquery column read by the last resolved reference
     let innerAcc = null; // columns of inner queries (CTEs, subqueries) read by the expression being scanned: kept to explain what happens inside a model
     function depsFromEntry(entry, name) {
       if (entry.rel.type === "base") {
@@ -195,6 +194,7 @@
         return [{ rel: entry.rel.id, col: name }];
       }
       const c = entry.rel.res.cols.find((x) => x.name === name);
+      if (c) lastInnerKind = c.kind;
       if (c && innerAcc && (c.branches || c.inner || c.kind !== "direct")) innerAcc.push({ name: c.name, kind: c.kind, expr: c.expr, branches: c.branches, inner: c.inner });
       if (c) return c.deps.slice();
       const bases = entry.rel.res.starBases || [];
@@ -204,8 +204,8 @@
 
     const unresolvedWhy = new Map();
     let refHits = 0; // number of column references that were matched to an input (even if that input column has no deps, e.g. count(*))
-    function resolveCol(qualifier, rawName, scope, env) {
-      const name = lc(rawName);
+    function resolveCol(qualifier, rawName, scope, env, quoted) {
+      const name = colName(rawName, quoted);
       const tryScope = (sc) => {
         if (qualifier) {
           const q = lc(qualifier);
@@ -231,7 +231,7 @@
         if (pick && (entryHas(pick, name) || entryOpen(pick))) r = depsFromEntry(pick, name);
       }
       if (r === null) {
-        unresolved.add((qualifier ? qualifier + "." : "") + rawName);
+        unresolved.add(restore((qualifier ? qualifier + "." : "") + rawName, info));
         const names = scope.map((x) => [...x.names].filter((n) => !/^__/.test(n)).join("/") || x.rel.label).filter(Boolean).join(", ");
         if (!unresolvedWhy.has(qualifier ? lc(qualifier) : "(no qualifier)")) unresolvedWhy.set(qualifier ? lc(qualifier) : "(no qualifier)", names);
         return [];
@@ -261,12 +261,14 @@
       const hits0 = refHits;
       const flags = { agg: false, window: false, macro: false, subquery: false, cast: false, fn: 0, caseExpr: false };
       const stack = [];
-      let simple = null;
+      let simple = null, simpleQuoted = false, loopName = null;
       let dataType = null;
+      lastInnerKind = null;
 
       // simple "a.b" / "b" column?
       const chain = toks.length > 0 && toks.every((t, i) => (i % 2 === 0 ? isIdTok(t) : t.t === "p" && t.v === ".")) && toks.length % 2 === 1;
-      if (chain && !/^__(JX|REF|SRC|THIS)/.test(toks[toks.length - 1].v)) simple = toks[toks.length - 1].v;
+      if (chain && !/^__(JX|REF|SRC|THIS)/.test(toks[toks.length - 1].v) && !loopJx(toks[toks.length - 1].v)) { simple = toks[toks.length - 1].v; simpleQuoted = toks[toks.length - 1].t === "qid"; }
+      if (chain && loopJx(toks[toks.length - 1].v)) loopName = toks[toks.length - 1].v;
 
       for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
@@ -336,7 +338,8 @@
           continue;
         }
         if (/^__(REF|SRC)__/.test(last.v) || last.v === "__THIS__") continue;
-        deps.push(...resolveCol(qual, last.v, scope, env));
+        if (loopJx(last.v)) { flags.loop = true; continue; } // a column whose name comes from a Jinja loop variable: unknown without dbt
+        deps.push(...resolveCol(qual, last.v, scope, env, last.t === "qid"));
       }
 
       let kind;
@@ -349,7 +352,9 @@
       else if (!deps.length) kind = "expression";
       else if (flags.cast && !flags.fn && !flags.caseExpr && uniq(deps).length === 1) kind = "cast";
       else kind = "expression";
-      return { deps: uniq(deps), kind, simple, dataType };
+      // a plain copy of a CTE / subquery column keeps the kind it has there (a sum stays an aggregation)
+      const innerKind = simple && lastInnerKind && STRONG_KINDS.has(lastInnerKind) ? lastInnerKind : null;
+      return { deps: uniq(deps), kind, simple, simpleQuoted, dataType, loopName, innerKind };
     }
 
     function resolveSilently(text, scope, env) { // used for macro string arguments ("col" or "alias.col"): only accept real columns
@@ -359,6 +364,8 @@
       const pool = qual ? scope.filter((s) => s.names.has(qual)) : scope;
       const known = pool.filter((s) => entryHas(s, name));
       if (known.length) return resolveCol(qual, bits[bits.length - 1], scope, env);
+      // 'day', 'month'... are date parts given to date macros (dbt.date_trunc('day', 'opened_at')), not columns
+      if (!qual && DATEPARTS.has(name.toUpperCase())) return null;
       if (pool.length === 1 && entryOpen(pool[0])) return depsFromEntry(pool[0], name);
       return null;
     }

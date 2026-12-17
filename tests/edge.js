@@ -65,7 +65,8 @@ ok(m("m_using").columns.length === 3, "JOIN USING parses");
 ok(eq(deps("m_cast", "x_txt"), ["s.a.x"]) && eq(deps("m_cast", "id_n"), ["s.a.id"]) && eq(deps("m_cast", "amt"), ["s.a.amount"]), "casts keep the column dep (type is not a column)");
 ok(m("m_cast").columns.find((c) => c.name === "k").kind === "constant", "literal is constant");
 ok(eq(deps("m_cte_star", "x"), ["s.a.x"]) && eq(deps("m_cte_star", "y"), ["s.b.y"]), "CTE with select * then join");
-ok(m("m_dynamic").columns.some((c) => c.name === "id") && m("m_dynamic").columns.some((c) => c.dynamic), "dynamic jinja column names are flagged: " + m("m_dynamic").columns.map((c) => c.name));
+ok(eq(m("m_dynamic").columns.map((c) => c.name), ["id", "total_p", "total_q", "z"]) && !m("m_dynamic").columns.some((c) => c.dynamic), "for-loop over a {% set %} list is expanded: " + m("m_dynamic").columns.map((c) => c.name));
+ok(eq(deps("m_dynamic", "total_p"), ["s.a.p"]) && eq(deps("m_dynamic", "total_q"), ["s.a.q"]) && m("m_dynamic").columns.find((c) => c.name === "total_p").kind === "aggregation", "expanded loop columns keep their own source column");
 ok(m("m_broken").warnings.length > 0, "broken SQL gives a warning, no crash: " + m("m_broken").warnings[0]);
 ok(m("m_ref_pkg").warnings.some((w) => /not in this project/.test(w)), "ref to unknown model warns");
 ok(eq(deps("m_cross", "y"), ["s.b.y"]), "comma join");
@@ -115,5 +116,33 @@ const am = (n) => al.modelMap.get(n);
 ok(am("stg_orders").tableName === "orders_clean" && am("stg_orders").aliased && am("fct").tableName === "fct" && !am("fct").aliased, "alias from config(): table name differs from model name");
 const lr = P.lineageRows(al, true)[0];
 ok(lr.path === "s.orders.id -> stg_orders.id -> fct.id" && lr.tablePath === "s.ORDERS_RAW_V2.id -> orders_clean.id -> fct.id", "lineage path by model and by table name: " + lr.tablePath);
+// ---- regressions found while testing real projects (jaffle_shop, edge project)
+const rg = P.analyze(files({
+  "dbt_project.yml": "name: t\nmodels:\n  t:\n    legacy:\n      +enabled: false\n",
+  "models/docs.md": "{% docs order_status %}\nStatus of the order: placed, shipped or returned.\n{% enddocs %}\n",
+  "models/_src.yml": "version: 2\nsources:\n  - name: s\n    tables:\n      - name: pay\n        columns: [{name: order_id}, {name: payment_method}, {name: amount}, {name: day}, {name: created_at}]\n",
+  "models/_models.yml": "version: 2\nmodels:\n  - name: orders\n    description: '{{ doc(\"order_status\") }}'\n    columns:\n      - name: status\n        description: '{{ doc(\"order_status\") }}'\n      - name: other\n        description: '{{ doc(\"missing_block\") }}'\n      - name: credit_card_amount\n  - name: off_in_yml\n    config:\n      enabled: false\n  - name: looped\n    columns:\n      - name: id\n      - name: x_amount\n  - name: quoted\n    columns:\n      - name: Order ID\n        quote: true\n",
+  "models/orders.sql": "{% set payment_methods = ['credit_card', 'coupon'] %}\nwith p as (select order_id, {% for m in payment_methods -%}\n sum(case when payment_method = '{{ m }}' then amount else 0 end) as {{ m }}_amount{% if not loop.last %},{% endif %}\n{% endfor %}, sum(amount) as total from {{ source('s','pay') }} group by order_id)\nselect order_id, 'x' as status, 1 as other, credit_card_amount, coupon_amount, total as amount from p",
+  "models/looped.sql": "select order_id as id, {% for c in get_columns() %} sum({{ c }}) as {{ c }}_amount, {% endfor %} 1 as z from {{ source('s','pay') }} group by 1",
+  "models/off_in_sql.sql": "{{ config(enabled=false) }}\nselect 1 as a",
+  "models/off_in_yml.sql": "select 1 as a",
+  "models/legacy/old.sql": "select 1 as a",
+  "models/dates.sql": "select dateadd(day, 1, created_at) as next_day, date_trunc(day, created_at) as d, datediff(day, created_at, current_date) as age from {{ source('s','pay') }}",
+  "models/quoted.sql": "select order_id as \"Order ID\", amount as \"Montant €\", amount as \"AMT\" from {{ source('s','pay') }}",
+  "models/spine.sql": "with days as ({{ dbt.date_spine('day', \"cast('2020-01-01' as date)\", \"cast('2030-01-01' as date)\") }}) select * from days",
+}));
+const g = (n) => rg.modelMap.get(n);
+const gc = (n, c) => g(n) && g(n).columns.find((x) => x.name === c);
+const gdeps = (n, c) => { const col = gc(n, c); return col ? col.deps.map((d) => `${d.rel.replace(/^(model|source):/, "")}.${d.col}`).sort() : null; };
+ok(eq(gdeps("orders", "credit_card_amount"), ["s.pay.amount", "s.pay.payment_method"]) && gc("orders", "coupon_amount") && gc("orders", "credit_card_amount").kind === "aggregation", "for-loop with loop.last builds one column per payment method");
+ok(!g("orders").warnings.some((w) => /not produced/.test(w)) && !g("orders").columns.some((c) => /^_expr_/.test(c.name)), "no false 'declared in YAML but not produced' warning after loop expansion: " + g("orders").warnings);
+ok(gc("orders", "amount").kind === "aggregation", "sum() read through a CTE is an aggregation, not a rename: " + gc("orders", "amount").kind);
+ok(g("looped").warnings.some((w) => /get_columns\(\)/.test(w) && /manifest/.test(w)) && !g("looped").warnings.some((w) => /x_amount/.test(w)), "a loop over a macro is reported once instead of 'column not produced': " + g("looped").warnings);
+ok(!g("off_in_sql") && !g("off_in_yml") && !g("old") && rg.warnings.some((w) => /enabled=false/.test(w) && /off_in_sql/.test(w) && /off_in_yml/.test(w) && /old/.test(w)), "models with enabled=false (SQL config, YAML, dbt_project.yml) are left out: " + rg.warnings.filter((w) => /enabled/.test(w)));
+ok(/placed, shipped or returned/.test(gc("orders", "status").description) && /placed, shipped/.test(g("orders").description), "{{ doc() }} descriptions are read from the .md docs blocks: " + gc("orders", "status").description);
+ok(rg.warnings.some((w) => /missing_block/.test(w)), "unknown doc() block is reported");
+ok(eq(gdeps("dates", "next_day"), ["s.pay.created_at"]) && eq(gdeps("dates", "d"), ["s.pay.created_at"]) && eq(gdeps("dates", "age"), ["s.pay.created_at"]), "date part (day) is not read as a column even when the source has a 'day' column: " + gdeps("dates", "next_day"));
+ok(gc("quoted", "Order ID") && gc("quoted", "Montant €") && gc("quoted", "amt") && !g("quoted").warnings.some((w) => /not produced/.test(w)), "quoted identifiers keep their spelling: " + g("quoted").columns.map((c) => c.name));
+ok(g("spine").warnings.some((w) => /dbt\.date_spine/.test(w)) && !JSON.stringify(g("spine").warnings).includes("__JX"), "a CTE written by a macro names the macro, not an internal placeholder: " + g("spine").warnings);
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);
