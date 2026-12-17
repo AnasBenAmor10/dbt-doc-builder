@@ -30,6 +30,8 @@ Counts (models, seeds, snapshots, sources, columns, tests), models by layer and 
 ### 3. Sources
 Every source table read by the project, whether it is declared in YAML, which models read it and which columns are used (including columns reached through `SELECT *`). When the project has them, the table also shows column types, freshness thresholds / last results and tags.
 
+Seeds: when a seed loads the table of a declared source (the source's identifier is the seed's table name, and the same schema when the manifest gives both), the seed is linked to that source, so downstream models, impact and the graph follow it. A project with no source table and only seeds says so in the header, the overview and the exports, instead of showing "0 source tables".
+
 ![Sources](docs/screenshots/03-sources.png)
 
 ### 4. Models & columns
@@ -45,6 +47,8 @@ The graph of how models are linked, from sources to final models. Focus on one m
 ### 6. Column lineage
 Choose a final model and a column: the graph goes back through every intermediate model to the raw source columns, with the transformations met on the way. Under the graph, *Where this column comes from* explains it in plain language: a summary sentence, the calculation with its code when the column is computed (window function, concat, `UNION` of several queries…), and the journey of each source column step by step. A *Data types* view shows the type at each step when it is known.
 
+If a column reads a column that no longer exists in its input (renamed or removed upstream), it is shown as **broken lineage** in red, with the missing reference, so you can fix it before dbt fails.
+
 ![Column lineage](docs/screenshots/06-column-lineage.png)
 
 ### 7. Impact analysis
@@ -57,7 +61,7 @@ Choose a previous and a new version of the project (folder or `.zip`).
 
 ![Compare start](docs/screenshots/09-compare-start.png)
 
-The result lists added / removed / changed models, columns added or removed, changed lineage, type and incremental-strategy changes, possibly breaking changes, and the downstream models to re-check. Download it as Markdown or CSV.
+The result lists added / removed / changed models, columns added or removed, changed lineage, broken lineage (with the column that is no longer found), type and incremental-strategy changes, model and column description changes, possibly breaking changes, and the downstream models to re-check. When both versions have the same project name, each one is named by its folder or `.zip`. Download it as Markdown or CSV.
 
 ![Compare result](docs/screenshots/10-compare-result.png)
 
@@ -114,7 +118,7 @@ Good to know:
 - Models switched off with `enabled=false` (in the SQL `config()`, the YAML or `dbt_project.yml`) are left out, as dbt does.
 - Descriptions written as `{{ doc('name') }}` are read from the `{% docs %}` blocks of the `.md` files. Quoted identifiers (`"Order ID"`) keep their spelling.
 - Filters (WHERE / GROUP BY / JOIN keys) do not create column lineage; join keys appear in **Relationships**.
-- `count(*)` has no column parent. A column that exists in several inputs and is not qualified is marked **ambiguous** (dashed edge).
+- `count(*)` has no column parent, but it depends on the rows of the tables it reads: the impact of a table or a model reaches it (the impact of a single column does not). A column that exists in several inputs and is not qualified is marked **ambiguous** (dashed edge).
 - `SELECT *` over a source with no declared columns cannot list its columns: declare them in YAML, or they are discovered from the columns later models use.
 - Anything it could not understand is listed under *Things to review* (Overview tab) and in each model, so you know where to double-check.
 
