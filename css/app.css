@@ -388,3 +388,10 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 .lang-switch button:hover{color:var(--ink)}
 .lang-switch button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
 .lang-switch button:focus-visible{outline:2px solid var(--ink);outline-offset:-2px}
+
+/* ---------- overview: dbt version, adapter, profile */
+.pinfo{display:flex;flex-wrap:wrap;gap:10px 28px;margin:0 0 14px;padding:12px 16px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.pinfo .pi{display:flex;flex-direction:column;gap:1px;min-width:0}
+.pinfo .pi b{font:600 15px var(--mono);overflow-wrap:anywhere}
+.pinfo .pi b.na{font-family:var(--font);font-weight:500;color:var(--muted)}
+.pinfo .pi .k{font-size:12px}

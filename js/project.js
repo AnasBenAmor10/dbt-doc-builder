@@ -483,7 +483,7 @@
     };
 
     if (unresolvedDocs.size) warnings.push(`${unresolvedDocs.size} {{ doc() }} block(s) are used in descriptions but no {% docs %} block with that name was found in the .md files: ${[...unresolvedDocs].slice(0, 5).join(", ")}${unresolvedDocs.size > 5 ? ", …" : ""}.`);
-    const result = { precision: mstat, project: { name: projectName, root: rootDir, dbtVersion: mstat.version || projectCfg["require-dbt-version"] || "", profile: projectCfg.profile || "" }, models, modelMap, sources: sourceList, sourceMap, edges, relationships, exposures, stats, warnings };
+    const result = { precision: mstat, project: { name: projectName, root: rootDir, dbtVersion: mstat.version || projectCfg["require-dbt-version"] || "", dbtRequire: [].concat(projectCfg["require-dbt-version"] || []).join(", "), adapter: mstat.adapter || "", profile: projectCfg.profile || "" }, models, modelMap, sources: sourceList, sourceMap, edges, relationships, exposures, stats, warnings };
     result.trace = (model, col) => traceColumn(result, model, col);
     return result;
   }

@@ -178,6 +178,19 @@
     if (!p || !p.manifest) return VIEWER ? "" : `<div class="panel" style="margin:12px 0"><b>${T("Precision tip.")}</b> <span class="k">${T("This analysis reads your SQL files directly. For exact results (macros resolved, real column types) add <code>target/manifest.json</code> and <code>target/catalog.json</code> to the project folder: run <code>dbt docs generate</code> once, then load the folder again.")}</span></div>`;
     return `<div class="panel" style="margin:12px 0"><b>${T("Analysis precision.")}</b> <span class="k">${T("dbt manifest{v} used: {n} model(s) read from dbt's compiled SQL", { v: p.version ? " (dbt " + esc(p.version) + ")" : "", n: p.compiledModels })}${p.rawModels ? T(", {n} from their raw SQL", { n: p.rawModels }) : ""}. ${p.catalog ? T("catalog.json read: {a} model/seed/snapshot table(s) and {b} source table(s); {c} of {d} sources have column types.", { a: p.catalogNodes, b: p.catalogSources, c: p.sourcesTyped, d: p.sourcesTotal }) + (p.catalogSources === 0 ? " " + T("<b>The catalog contains no source</b>: dbt could not read your source tables (table missing, no permission for the dbt role, or <code>dbt docs generate</code> run with --select).") : "") + (typeGaps() ? " " + T("Columns still without a type are computed (no cast) or unknown to the warehouse metadata.") : "") : T("No catalog.json found: types may be incomplete. Please run <code>dbt docs generate</code> to get the real column types and the columns of sources.")}</span></div>`;
   }
+  /* what the project says about dbt itself: the version that built the manifest, the version the project requires, the adapter */
+  function dbtInfoBar() {
+    const pr = result.project || {}, p = result.precision || {};
+    const actual = p.version || "", need = pr.dbtRequire || "", adapter = p.adapter || pr.adapter || "";
+    const item = (label, value, note) => `<div class="pi"><span class="k">${T(label)}</span><b>${esc(value)}</b>${note ? `<span class="k">${T(note)}</span>` : ""}</div>`;
+    const parts = [];
+    if (actual) parts.push(item("dbt version", actual, "read from manifest.json"));
+    if (need) parts.push(item("Required by the project", need, "dbt_project.yml"));
+    if (adapter) parts.push(item("Adapter", adapter));
+    if (pr.profile) parts.push(item("Profile", pr.profile));
+    if (!actual) parts.unshift(`<div class="pi"><span class="k">${T("dbt version")}</span><b class="na">${T("not available")}</b><span class="k">${VIEWER ? "" : T("Add target/manifest.json to the project to read it.")}</span></div>`);
+    return `<div class="pinfo">${parts.join("")}</div>`;
+  }
   function overview(v) {
     const s = result.stats;
     const card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
@@ -186,6 +199,7 @@
     const warnList = [...result.warnings.map((w) => ["project", w])];
     real.forEach((m) => m.warnings.forEach((w) => warnList.push([m.name, w])));
     v.innerHTML = `
+      ${dbtInfoBar()}
       <div class="cards">
         ${card(s.models, "dbt models")}${s.sourceTables || !s.seeds ? card(s.sourceTablesUsed + " / " + s.sourceTables, "source tables used / declared") : card(0, "source tables: the models read seeds instead")}${card(s.columns, "columns in models")}
         ${card(s.finalModels, "final models")}${card(s.maxDepth, "longest chain (models)")}${card(s.edges, "dependencies")}
