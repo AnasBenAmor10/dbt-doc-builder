@@ -15,9 +15,11 @@ Give it a dbt project folder, get the documentation:
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
 ## Demo
-A 2-minute video (English, 2 min 16 s) on the sample project: loading a project, sources, model and column lineage, impact analysis, comparing two versions and dark mode. Click the image to open it.
+A 2-minute video (English, 2 min 16 s) on the sample project: loading a project, sources, model and column lineage, impact analysis, comparing two versions and dark mode. Press play below.
 
-[![Demo video](docs/demo/dbt-doc-builder-demo-en.jpg)](docs/demo/dbt-doc-builder-demo-en.mp4)
+<video src="https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.mp4" poster="https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.jpg" controls muted width="100%"></video>
+
+If the player does not load, [download the video (MP4)](https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.mp4).
 
 ## Tour of the tool
 The screenshots below use the sample project in `sample_project/` (a fictional shop).
