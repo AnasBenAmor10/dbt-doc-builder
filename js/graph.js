@@ -74,6 +74,10 @@
     function clear() { nodeEls.forEach((g) => g.classList.remove("sel", "dim")); edgeEls.forEach(({ p }) => p.classList.remove("dim", "hit")); }
     container.appendChild(svg);
     if (opts.selected && nodeEls.has(opts.selected)) select(opts.selected);
+    // Small layers are centred on the tallest one, so on a big project the top-left corner can be empty:
+    // open the view on the selected node, or else on the first node of the left-most layer.
+    const focus = xy.get(opts.selected) || xy.get(byLayer.get(layers[0]).slice().sort((a, b) => pos.get(a.id) - pos.get(b.id))[0].id);
+    if (focus && container.clientHeight) { container.scrollTop = Math.max(0, focus.y - container.clientHeight / 3); container.scrollLeft = Math.max(0, focus.x - 40); }
     svg.addEventListener("dblclick", clear);
     return { select, clear };
   }

@@ -100,6 +100,9 @@ A built-in SQL reader (Snowflake-friendly) parses each model after resolving Jin
 
 Good to know:
 - It is **static analysis, not dbt compilation**. Macros it does not know are shown as `macro` and only their quoted column names are followed. Columns whose name is built by Jinja are flagged *dynamic*.
+- `{% for %}` loops over a literal list or a `{% set %}` list are expanded (with `loop.last` / `loop.first`). A loop over a macro result (for example `get_column_values`) can only be known by running dbt: it is reported once and `target/manifest.json` gives the exact columns.
+- Models switched off with `enabled=false` (in the SQL `config()`, the YAML or `dbt_project.yml`) are left out, as dbt does.
+- Descriptions written as `{{ doc('name') }}` are read from the `{% docs %}` blocks of the `.md` files. Quoted identifiers (`"Order ID"`) keep their spelling.
 - Filters (WHERE / GROUP BY / JOIN keys) do not create column lineage; join keys appear in **Relationships**.
 - `count(*)` has no column parent. A column that exists in several inputs and is not qualified is marked **ambiguous** (dashed edge).
 - `SELECT *` over a source with no declared columns cannot list its columns: declare them in YAML, or they are discovered from the columns later models use.

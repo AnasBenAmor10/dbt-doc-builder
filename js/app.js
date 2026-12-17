@@ -51,7 +51,7 @@
 
   /* ------------------------------------------------------------ file input */
   const IGNORE = /(^|\/)(dbt_packages|dbt_modules|node_modules|\.git|logs|venv|\.venv|__pycache__)\//;
-  const WANT = /\.(sql|ya?ml|csv)$/i;
+  const WANT = /\.(sql|ya?ml|csv|md)$/i; // .md: {% docs %} blocks used by {{ doc() }} descriptions
   const DBT_JSON = /(^|\/)(manifest|catalog)\.json$|(^|\/)target\/sources\.json$/i;
   const inTarget = (p) => /(^|\/)target\//.test(p);
   const expandZips = (entries) => (window.DbtDoc.unzip ? window.DbtDoc.unzip.expandZips(entries) : entries);
@@ -516,7 +516,7 @@
   function upstreamBlock(res, head, total) {
     const link = (x) => (x.type === "source" ? chip(x.name, "src") : modelChip(x.name));
     return `${res.items.length ? `<div class="tablewrap"><table><thead><tr><th>Upstream</th><th>Type</th><th>Steps</th><th>Path to this model</th><th>Columns involved</th></tr></thead><tbody>
-        ${res.items.map((x, i) => `${head ? head(i, 5) : ""}<tr><td>${link(x)}</td><td>${esc(x.type)}${x.layer ? " · " + esc(x.layer) : ""}</td><td>${x.hops}</td><td><code>${esc(x.path.join(" → "))}</code></td><td>${x.columns.map((c) => chip(c)).join("") || '<span class="k">-</span>'}</td></tr>`).join("")}</tbody></table></div>` : '<p class="panel">${total ? "No upstream item at this level." : "0 model and 0 source upstream: this model reads nothing."}</p>'}`;
+        ${res.items.map((x, i) => `${head ? head(i, 5) : ""}<tr><td>${link(x)}</td><td>${esc(x.type)}${x.layer ? " · " + esc(x.layer) : ""}</td><td>${x.hops}</td><td><code>${esc(x.path.join(" → "))}</code></td><td>${x.columns.map((c) => chip(c)).join("") || '<span class="k">-</span>'}</td></tr>`).join("")}</tbody></table></div>` : `<p class="panel">${total ? "No upstream item at this level." : "0 model and 0 source upstream: this model reads nothing."}</p>`}`;
   }
   function impactTab(v) {
     const targets = impactTargets();

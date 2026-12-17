@@ -47,7 +47,8 @@ ok(eq(deps("dim_customers", "country_name"), ["country_codes.country_name"]), "c
 ok(eq(deps("dim_customers", "lifetime_orders"), []) || deps("dim_customers", "lifetime_orders").length === 0, "count(*) has no column deps");
 ok(eq(deps("dim_customers", "last_order_date"), ["int_customer_orders.order_date"]), "max(order_date)");
 ok(col("dim_customers", "customer_segment").kind === "expression", "case on a count(*) column is an expression, not a constant");
-ok(col("fct_orders", "card_amount") && eq(deps("fct_orders", "card_amount").length > 0, true) || deps("fct_orders", "total_paid") !== null, "jinja for-loop keeps the model parseable");
+ok(deps("fct_orders", "total_paid") !== null && !JSON.stringify(model("fct_orders")).includes("__JX"), "jinja for-loop is expanded and no placeholder leaks");
+ok(col("fct_orders", "total_paid").kind === "aggregation", "sum() read through a CTE keeps the aggregation kind");
 ok(eq(deps("fct_orders", "total_paid"), ["stg_payments.amount"]), "fct_orders.total_paid");
 ok(eq(deps("fct_orders", "balance_due"), ["int_order_totals.items_amount", "stg_payments.amount"]), "balance_due combines two models");
 ok(eq(deps("fct_orders", "order_key"), ["stg_orders.customer_id", "stg_orders.order_id"]), "surrogate key macro resolves its column names");
