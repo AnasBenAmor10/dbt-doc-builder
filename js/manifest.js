@@ -84,7 +84,7 @@
           id, source: s.source_name, table: s.name, identifier: s.identifier || s.name, description: s.description || "", sourceDescription: s.source_description || "",
           database: s.database || "", schema: s.schema || s.source_name, loader: s.loader || "", file: s.original_file_path || "",
           tags: [].concat(s.tags || []), loadedAtField: s.loaded_at_field || "",
-          freshness: (() => { const f = s.freshness; if (!f || (!f.warn_after && !f.error_after)) return null; const fm = (x) => (x && x.count ? `${x.count} ${x.period}` : ""); return { warnAfter: fm(f.warn_after), errorAfter: fm(f.error_after), filter: f.filter || "" }; })(),
+          freshness: (() => { const f = s.freshness; if (!f) return null; const fm = (x) => (x && x.count ? `${x.count} ${x.period}` : ""); const w = fm(f.warn_after), e = fm(f.error_after); if (!w && !e) return null; /* dbt writes empty thresholds ({count: null}) for sources without freshness */ return { warnAfter: w, errorAfter: e, filter: f.filter || "" }; })(),
           columns: (() => { const c = colsFromCatalog(cat.sources[uid]); const m = colsFromManifest(s.columns); return c.length ? c.map((x) => Object.assign({ description: "", tests: [], meta: {} }, m.find((y) => y.name === x.name) || {}, { name: x.name, dataType: x.dataType })) : m; })(),
           tests: [],
         }));

@@ -370,7 +370,7 @@
         const m = /^source\.[^.]+\.(.+)\.([^.]+)$/.exec(r.unique_id || ""); if (!m) return;
         const so = sources.get(`source:${m[1]}.${m[2]}`); if (!so) return;
         const cr = r.criteria || {};
-        if (!so.freshness && (cr.warn_after || cr.error_after)) so.freshness = { warnAfter: fmtPeriod(cr.warn_after), errorAfter: fmtPeriod(cr.error_after), filter: cr.filter || "", loadedAtField: so.loadedAtField };
+        if (!so.freshness && (fmtPeriod(cr.warn_after) || fmtPeriod(cr.error_after))) so.freshness = { warnAfter: fmtPeriod(cr.warn_after), errorAfter: fmtPeriod(cr.error_after), filter: cr.filter || "", loadedAtField: so.loadedAtField };
         so.freshnessResult = { status: r.status || "", maxLoadedAt: r.max_loaded_at || "", snapshottedAt: r.snapshotted_at || "", ageSeconds: typeof r.max_loaded_at_time_ago_in_s === "number" ? Math.round(r.max_loaded_at_time_ago_in_s) : null, error: r.error || "" };
         freshResults++;
       });

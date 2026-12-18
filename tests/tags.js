@@ -62,6 +62,15 @@ ok(r3.modelMap.get("m1").tags.join() === "gold,nightly", "model tags from the ma
 const ms = r3.sourceMap.get("source:raw.orders");
 ok(ms.freshness.warnAfter === "6 hour" && ms.loadedAtField === "ts" && ms.tags.includes("from_manifest"), "source freshness and tags from the manifest: " + JSON.stringify(ms.freshness));
 
+// dbt writes empty thresholds for a source without freshness: nothing must be shown for it
+const emptyFresh = { warn_after: { count: null, period: null }, error_after: { count: null, period: null }, filter: null };
+const mf2 = { metadata: { project_name: "t" }, nodes: {}, sources: {
+  "source.t.raw.plain": { resource_type: "source", source_name: "raw", name: "plain", package_name: "t", database: "DB", schema: "RAW", identifier: "plain", relation_name: "DB.RAW.plain", tags: [], freshness: emptyFresh },
+  "source.t.raw.timed": { resource_type: "source", source_name: "raw", name: "timed", package_name: "t", database: "DB", schema: "RAW", identifier: "timed", relation_name: "DB.RAW.timed", tags: [], freshness: { warn_after: { count: 6, period: "hour" }, error_after: { count: null, period: null }, filter: null } } } };
+const r5 = P.analyze([{ path: "target/manifest.json", text: JSON.stringify(mf2) }]);
+ok(r5.sourceMap.get("source:raw.plain").freshness === null, "empty thresholds in the manifest: no freshness");
+ok(r5.sourceMap.get("source:raw.timed").freshness.warnAfter === "6 hour" && r5.stats.sourcesWithFreshness === 1, "a real threshold is kept, and only it is counted");
+
 // comparison
 const r4 = P.analyze(f(Object.assign({}, files, { "models/stg.sql": "{{ config(tags=['weekly']) }}\nselect 1 as id from {{ source('raw','orders') }}", "models/src.yml": files["models/src.yml"].replace("count: 12", "count: 6") })));
 const d = Df.compare(r, r4);
