@@ -409,3 +409,15 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 :root[data-theme=dark]{--sq-k:#c0a8ff;--sq-f:#8db0ff;--sq-s:#3dd6a0;--sq-n:#f2b93b;--sq-c:#7d89a2;--sq-j:#ffae78;--sq-i:#5eead4}
 pre.sql .sq-k{color:var(--sq-k);font-weight:600}pre.sql .sq-f{color:var(--sq-f)}pre.sql .sq-s{color:var(--sq-s)}pre.sql .sq-n{color:var(--sq-n)}
 pre.sql .sq-c{color:var(--sq-c);font-style:italic}pre.sql .sq-j{color:var(--sq-j);background:color-mix(in srgb,var(--sq-j) 12%,transparent);border-radius:3px}pre.sql .sq-i{color:var(--sq-i)}
+
+/* ---------- recent projects (welcome page) */
+.recent{margin:22px 0 0;max-width:520px}
+.recent h2{font:600 15px var(--display);margin:0 0 8px}
+.recent-list{list-style:none;margin:0;padding:0;border:1px solid var(--line);border-radius:12px;background:var(--surface);overflow:hidden}
+.recent-list li{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 12px;border-top:1px solid var(--line)}
+.recent-list li:first-child{border-top:0}
+.rc-main{display:flex;flex-direction:column;min-width:0}.rc-main b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.rc-main .k{font-size:12px}
+.rc-act{display:flex;gap:6px;flex:none}.rc-act .btn{height:30px;padding:0 12px}.rc-act .btn.ghost{padding:0 9px}
+.recent-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0 2px;font-size:13px}
+.recent-foot label{display:flex;gap:6px;align-items:center;cursor:pointer}.recent-foot .btn{height:28px;font-size:12px}
+.recent-note{font-size:12px;margin:2px 0 0}

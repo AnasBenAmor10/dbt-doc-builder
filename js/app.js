@@ -131,9 +131,40 @@
   function load(files, from) {
     loadNote(T("Analyzing…"));
     setTimeout(() => {
-      try { show(Object.assign(P.analyze(files), { loadedFrom: from || "" })); loadNote(""); $("#progress").textContent = ""; }
+      try { show(Object.assign(P.analyze(files), { loadedFrom: from || "" })); loadNote(""); $("#progress").textContent = ""; rememberProject(); }
       catch (e) { console.error(e); loadNote(T("Could not analyze this project: ") + Tw(e.message), true); }
     }, 20);
+  }
+
+  /* ------------------------------------------------- recent projects (this browser only) */
+  const R = () => (!VIEWER && window.DbtDoc && DbtDoc.recent && DbtDoc.recent.available() ? DbtDoc.recent : null);
+  function rememberProject() {
+    const r = R(); if (!r || !result || result.restoredAt) return;
+    r.save(result, P.serialize, result.loadedFrom).then(() => paintRecent()).catch((e) => console.warn("Recent projects: could not save", e)); // best effort: a full or blocked storage must never break the tool
+  }
+  async function paintRecent() {
+    const box = $("#recent"), r = R(); if (!box) return;
+    if (!r) { box.hidden = true; return; }
+    let items = []; try { items = await r.list(); } catch (e) { box.hidden = true; return; }
+    const on = r.enabled();
+    const when = (t) => new Date(t).toLocaleString(I.locale(), { dateStyle: "medium", timeStyle: "short" });
+    box.hidden = false;
+    box.innerHTML = `<h2>${T("Recent projects")}</h2>
+      ${items.length ? `<ul class="recent-list">${items.map((x) => `<li><div class="rc-main"><b>${esc(x.name)}</b><span class="k">${T("{m} models · {c} columns", { m: x.stats.models, c: x.stats.columns })}${x.dbtVersion ? " · dbt " + esc(x.dbtVersion) : ""} · ${esc(when(x.savedAt))}</span></div><div class="rc-act"><button type="button" class="btn" data-rc-open="${esc(x.id)}">${T("Open")}</button><button type="button" class="btn ghost" data-rc-del="${esc(x.id)}" aria-label="${esc(T("Forget {name}", { name: x.name }))}" title="${esc(T("Forget {name}", { name: x.name }))}">✕</button></div></li>`).join("")}</ul>`
+        : `<p class="k">${on ? T("The projects you open will appear here.") : T("Remembering projects is turned off.")}</p>`}
+      <div class="recent-foot"><label><input type="checkbox" id="rc-on" ${on ? "checked" : ""}> ${T("Remember projects in this browser")}</label>${items.length ? `<button type="button" class="btn ghost" id="rc-clear">${T("Forget all")}</button>` : ""}</div>
+      <p class="k recent-note">${T("Kept only in this browser, with the SQL code. Nothing is uploaded. Open the folder again to refresh a project.")}</p>`;
+    box.querySelectorAll("[data-rc-open]").forEach((b) => b.addEventListener("click", async () => {
+      b.disabled = true;
+      try {
+        const e = await r.get(b.dataset.rcOpen); if (!e) throw new Error("missing");
+        show(Object.assign(P.rehydrate(e.data), { loadedFrom: e.meta.from, restoredAt: e.meta.savedAt }));
+        loadNote(T("Opened from the copy saved on {date}. Open the project again to refresh it.", { date: when(e.meta.savedAt) }));
+      } catch (err) { console.error(err); b.disabled = false; b.textContent = T("Could not open"); }
+    }));
+    box.querySelectorAll("[data-rc-del]").forEach((b) => b.addEventListener("click", async () => { await r.remove(b.dataset.rcDel); paintRecent(); }));
+    const clr = $("#rc-clear"); if (clr) clr.addEventListener("click", async () => { await r.clear(); paintRecent(); });
+    $("#rc-on").addEventListener("change", (e) => { r.setEnabled(e.target.checked); paintRecent(); });
   }
 
   /* ---------------------------------------------------------------- tabs */
@@ -749,7 +780,7 @@
   /* ----------------------------------------------- start screen: choose what to do */
   const slots = { before: null, after: null };
   function setMode(m) { $("#choice").hidden = m !== "choice"; $("#mode-doc").hidden = m !== "doc"; $("#mode-cmp").hidden = m !== "cmp"; $("#welcome").hidden = false; }
-  function showChoice() { $("#app").hidden = true; document.body.classList.remove("in-app"); setMode("choice"); window.scrollTo(0, 0); }
+  function showChoice() { paintRecent(); $("#app").hidden = true; document.body.classList.remove("in-app"); setMode("choice"); window.scrollTo(0, 0); }
   function setSlot(which, entries) {
     slots[which] = entries && entries.length ? entries : null;
     const names = entries && entries.length ? (entries.length === 1 && /\.(json|zip)$/i.test(entries[0].path) ? entries[0].path : `${entries[0].path.split("/")[0]} (${Tn(entries.length, "{n} file", "{n} files")})`) : T("Nothing chosen (you can also drop a folder or .zip here)");
@@ -963,9 +994,10 @@
     ["before", "after"].forEach((w) => { if (!slots[w]) setSlot(w, null); });
     if (result && !$("#app").hidden) { paintMeta(); buildTabs(); render(); }
     if (gsIn.value.trim() && !gsPanel.hidden) gsRender();
+    paintRecent();
   }
   document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => switchLang(b.dataset.lang)));
-  I.applyStatic(document); paintLang(); paintTheme();
+  I.applyStatic(document); paintLang(); paintTheme(); paintRecent();
   // allow dropping anywhere on the page when a project is already open
   document.addEventListener("dragover", (e) => e.preventDefault());
   document.addEventListener("drop", (e) => { if (!dz.contains(e.target) && !e.target.closest(".slot")) { e.preventDefault(); dz.dispatchEvent(new DragEvent("drop", { dataTransfer: e.dataTransfer })); } });
