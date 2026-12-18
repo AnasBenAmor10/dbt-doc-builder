@@ -23,7 +23,7 @@
     export: '<path d="M12 3v12M7 11l5 5 5-5M4 20h16"/>',
   };
   let result = null, lineageCache = null;
-  const state = { folder: "all", csvSep: ";", tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
+  const state = { srcSchema: "all", folder: "all", csvSep: ";", tag: "all", nameMode: "model", impactDir: null, lineageView: "names", tab: "overview", model: null, column: null, search: "", layer: "all", dagFocus: null, impactRel: null, impactCol: "" };
 
   /* ------------------------------------------------------------- helpers */
   const chip = (text, cls, attrs) => `<span class="chip ${cls || ""}" ${attrs || ""}>${esc(text)}</span>`;
@@ -113,7 +113,7 @@
     lineageCache = null; sIndex = null; sFlat = []; { const gi = $("#gs-input"); if (gi) { gi.value = ""; $("#gs-panel").hidden = true; } }
     // open on a final dbt model that has columns (a snapshot or a select * with unknown columns is a poor first view)
     const firstFinal = result.models.find((m) => m.kind === "model" && m.isFinal && m.columns.length) || result.models.find((m) => m.isFinal && m.columns.length) || result.models.find((m) => m.isFinal) || result.models.find((m) => m.kind !== "seed");
-    Object.assign(state, { tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", folder: "all", tag: "all", dagFocus: null, impactRel: null, impactCol: "" });
+    Object.assign(state, { srcSchema: "all", tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", folder: "all", tag: "all", dagFocus: null, impactRel: null, impactCol: "" });
     $("#welcome").hidden = true; $("#app").hidden = false;
     $("#project-title").textContent = result.project.name;
     const tg = $("#name-toggle"); if (tg) { tg.hidden = !anyAlias(); $("#name-mode").value = state.nameMode; }
@@ -240,11 +240,17 @@
     const srcNote = result.sources.length && !result.sources.some((s) => s.columns.some((c) => c.dataType)) ? `<div class="panel" style="margin:8px 0"><span class="k">${T("No source column has a type.")} ${VIEWER ? T("It was not available when this documentation was generated.") : (pr.catalog ? (pr.catalogSources === 0 ? T("catalog.json was read but contains no source: dbt could not describe your source tables (table missing, no permission for the dbt role, or dbt docs generate run with --select).") : T("catalog.json has sources, but none matched the sources of this project.")) : T("Add <code>data_type</code> to the source columns in the YAML, or run <code>dbt docs generate</code> (without --select) and load the folder with its <code>target/</code> folder (catalog.json)."))}</span></div>` : "";
     const seeds = result.models.filter((m) => m.kind === "seed");
     if (!result.sources.length) { v.innerHTML = `<div class="panel"><b>${T("No source table is declared in this project.")}</b><p class="k">${seeds.length ? T("Its models read {seeds} instead (CSV files loaded by <code>dbt seed</code>):", { seeds: plural(seeds.length, "seed") }) + " " + seeds.map((m) => modelChip(m.name)).join("") : T("Its models read no source() table.")}</p></div>`; return; }
-    v.innerHTML = `${srcNote}<p class="k">${T("Every source table read by the project, the models that read it and the columns they use. Columns come from your YAML and from the SQL (including columns reached through SELECT *).")}</p>
-      <div class="tablewrap"><table><thead><tr><th>${T("Source table")}</th><th>${T("Declared")}</th><th>${T("Used by models")}</th><th>${T("Columns used ({n})", { n: result.sources.reduce((a, s) => a + s.usedColumns.length, 0) })}</th>${hasFresh ? `<th>${T("Freshness")}</th>` : ""}${hasSrcTags ? `<th>${T("Tags")}</th>` : ""}<th>${T("Description")}</th></tr></thead><tbody>
-      ${result.sources.map((s) => `<tr><td><b>${esc(s.source)}.${esc(s.table)}</b><div class="k">${esc([s.database, s.schema].filter(Boolean).join("."))}</div>${s.identifier && s.identifier.toLowerCase() !== s.table.toLowerCase() ? `<div class="k">${T("table name:")} <b>${esc(s.identifier)}</b></div>` : ""}${s.seed ? `<div class="k">${T("loaded by seed {seed} (same table name)", { seed: modelChip(s.seed) })}</div>` : ""}</td><td>${s.declared ? T("yes") : `<span class="kind-aggregation">${T("no")}</span>`}</td>
+    const schemaOf = (x) => x.schema || "";
+    const counts = new Map(); result.sources.forEach((x) => counts.set(schemaOf(x), (counts.get(schemaOf(x)) || 0) + 1));
+    if (state.srcSchema !== "all" && !counts.has(state.srcSchema === "__none__" ? "" : state.srcSchema)) state.srcSchema = "all";
+    const shown = state.srcSchema === "all" ? result.sources : result.sources.filter((x) => schemaOf(x) === (state.srcSchema === "__none__" ? "" : state.srcSchema));
+    const schemaBar = counts.size > 1 ? `<div class="toolbar"><label>${T("Schema")} <select id="s-schema"><option value="all">${T("All schemas")} (${result.sources.length})</option>${[...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => `<option value="${esc(k || "__none__")}" ${state.srcSchema === (k || "__none__") ? "selected" : ""}>${esc(k || T("(no schema)"))} (${n})</option>`).join("")}</select></label><span class="k">${T("{a} of {b} source tables", { a: shown.length, b: result.sources.length })}</span></div>` : "";
+    v.innerHTML = `${srcNote}${schemaBar}<p class="k">${T("Every source table read by the project, the models that read it and the columns they use. Columns come from your YAML and from the SQL (including columns reached through SELECT *).")}</p>
+      <div class="tablewrap"><table><thead><tr><th>${T("Source table")}</th><th>${T("Declared")}</th><th>${T("Used by models")}</th><th>${T("Columns used ({n})", { n: shown.reduce((a, s) => a + s.usedColumns.length, 0) })}</th>${hasFresh ? `<th>${T("Freshness")}</th>` : ""}${hasSrcTags ? `<th>${T("Tags")}</th>` : ""}<th>${T("Description")}</th></tr></thead><tbody>
+      ${shown.map((s) => `<tr><td><b>${esc(s.source)}.${esc(s.table)}</b><div class="k">${esc([s.database, s.schema].filter(Boolean).join("."))}</div>${s.identifier && s.identifier.toLowerCase() !== s.table.toLowerCase() ? `<div class="k">${T("table name:")} <b>${esc(s.identifier)}</b></div>` : ""}${s.seed ? `<div class="k">${T("loaded by seed {seed} (same table name)", { seed: modelChip(s.seed) })}</div>` : ""}</td><td>${s.declared ? T("yes") : `<span class="kind-aggregation">${T("no")}</span>`}</td>
       <td>${s.usedBy.map(modelChip).join("") || `<span class="k">${T("unused")}</span>`}</td><td>${s.usedColumns.map((c) => { const sc = s.columns.find((x) => x.name === c); return chip(sc && sc.dataType ? `${c} · ${sc.dataType}` : c); }).join("") || '<span class="k">-</span>'}${s.columns.length ? `<details style="margin-top:6px"><summary class="k">${T("All known columns ({n})", { n: s.columns.length })}${s.columns.some((c) => c.dataType) ? "" : T(", no type available")}</summary>${s.columns.map((c) => chip(c.dataType ? `${c.name} · ${c.dataType}` : c.name, s.usedColumns.includes(c.name) ? "src" : "")).join("")}</details>` : ""}</td>${hasFresh ? `<td>${freshCell(s)}</td>` : ""}${hasSrcTags ? `<td>${(s.tags || []).map((t) => chip(t)).join("") || '<span class="k">-</span>'}</td>` : ""}<td>${esc(s.description)}</td></tr>`).join("")}
       </tbody></table></div>`;
+    const ss = $("#s-schema"); if (ss) ss.addEventListener("change", (e) => { state.srcSchema = e.target.value; render(); });
   }
 
   /* -------------------------------------------------------------- models */
