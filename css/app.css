@@ -397,6 +397,15 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 .pinfo .pi .k{font-size:12px}
 
 /* ---------- model sheet: source / compiled code */
-.sqltabs{display:flex;gap:6px;margin:8px 0}
+.sqlbar{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:8px 0}
+.sqltabs{display:flex;gap:6px}
+.sqlcopy{margin-left:auto;padding:5px 12px;border:1px solid var(--line2);border-radius:8px;background:var(--surface);color:var(--ink);font:600 12.5px var(--font);cursor:pointer}
+.sqlcopy:hover{border-color:var(--ink)}.sqlcopy.ok{color:var(--sq-s);border-color:var(--sq-s)}
 .sqltabs button{padding:5px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--surface);color:var(--muted);font:600 12.5px var(--font);cursor:pointer}
 .sqltabs button.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
+
+/* ---------- SQL colouring (Show SQL) */
+:root{--sq-k:#6d28d9;--sq-f:#0b6bcb;--sq-s:#0a7d4f;--sq-n:#b45309;--sq-c:#7a869a;--sq-j:#c2410c;--sq-i:#0f766e}
+:root[data-theme=dark]{--sq-k:#c0a8ff;--sq-f:#8db0ff;--sq-s:#3dd6a0;--sq-n:#f2b93b;--sq-c:#7d89a2;--sq-j:#ffae78;--sq-i:#5eead4}
+pre.sql .sq-k{color:var(--sq-k);font-weight:600}pre.sql .sq-f{color:var(--sq-f)}pre.sql .sq-s{color:var(--sq-s)}pre.sql .sq-n{color:var(--sq-n)}
+pre.sql .sq-c{color:var(--sq-c);font-style:italic}pre.sql .sq-j{color:var(--sq-j);background:color-mix(in srgb,var(--sq-j) 12%,transparent);border-radius:3px}pre.sql .sq-i{color:var(--sq-i)}

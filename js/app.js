@@ -275,6 +275,21 @@
         ${allTags.length ? `<select id="m-tag" title="${esc(T("Filter by tag"))}"><option value="all">${T("all tags")}</option>${allTags.map((t) => `<option value="${esc(t)}" ${t === state.tag ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>` : ""}</div>
         <div class="list">${list.map((x) => `<button data-m="${esc(x.name)}" class="${m && x.name === m.name ? "active" : ""}">${esc(x.name)}<small>${x.aliased ? "alias " + esc(x.tableName) + " · " : ""}${x.kind !== "seed" ? "↑" + (x.transitiveUpstream || 0) + " " + T("up") + " · ↓" + (x.transitiveDownstream || 0) + " " + T("down") + " · " : ""}${esc(x.kind === "model" ? x.layer + " · " + x.materialization + (x.incremental && x.incremental.effective ? " (" + x.incremental.effective + ")" : "") : x.kind)} · ${x.columns.length} ${T("cols")}${x.isFinal ? " · " + T("final") : ""}</small></button>`).join("") || `<div class="empty">${T("No model")}</div>`}</div></div>
       <div id="m-detail">${m ? modelDetail(m) : `<div class="empty">${T("Select a model")}</div>`}</div></div>`;
+    v.querySelectorAll(".sqlcopy").forEach((b) => b.addEventListener("click", async () => {
+      const pane = [...b.closest(".sqlbox").querySelectorAll("pre[data-pane]")].find((x) => !x.hidden);
+      const text = pane ? pane.textContent : "";
+      let done = false;
+      try { await navigator.clipboard.writeText(text); done = true; } catch (e) { /* not a secure page (file://): use the old way below */ }
+      if (!done) {
+        const ta = document.createElement("textarea"); ta.value = text; ta.style.cssText = "position:fixed;opacity:0"; document.body.appendChild(ta); ta.select();
+        try { done = document.execCommand("copy"); } catch (e) { done = false; }
+        ta.remove();
+      }
+      const old = b.dataset.label || (b.dataset.label = b.textContent);
+      b.textContent = done ? T("Copied") : T("Copy failed: select the code and press Ctrl+C");
+      b.classList.toggle("ok", done);
+      clearTimeout(b._t); b._t = setTimeout(() => { b.textContent = old; b.classList.remove("ok"); }, 2000);
+    }));
     v.querySelectorAll(".sqltabs button").forEach((b) => b.addEventListener("click", () => {
       const box = b.closest(".sqlbox");
       box.querySelectorAll(".sqltabs button").forEach((x) => x.classList.toggle("on", x === b));
@@ -288,6 +303,7 @@
     v.querySelectorAll("[data-trace]").forEach((r) => r.addEventListener("click", () => go("column", { model: m.name, column: r.dataset.trace })));
   }
 
+  const sqlColor = (sql) => (DbtDoc.sqlhl ? DbtDoc.sqlhl.highlight(sql) : esc(sql));
   function modelDetail(m) {
     const inputs = m.upstream.map(modelChip).join("") + m.upstreamSources.map(sourceChip).join("");
     const cols = m.kind === "seed"
@@ -302,7 +318,7 @@
       ${m.warnings.length ? `<div class="warnbox"><ul>${m.warnings.map((w) => `<li>${esc(Tw(w))}</li>`).join("")}</ul></div>` : ""}
       <h3>${T("Columns ({n})", { n: m.columns.length })}</h3>${typeNote(m.columns)}${cols}
       ${m.joins.length ? `<h3>${T("How this model joins its inputs")}</h3><div class="tablewrap"><table><thead><tr><th>${T("Join")}</th><th>${T("With")}</th><th>${T("Left side")}</th><th>${T("Right side")}</th></tr></thead><tbody>${m.joins.map((j) => `<tr><td>${esc(j.type)}</td><td>${esc(j.table)}</td><td>${esc(j.left.text)}</td><td>${esc(j.right.text)}</td></tr>`).join("")}</tbody></table></div>` : ""}
-      ${m.sql ? `<details class="sqlbox"><summary>${T("Show SQL")}</summary>${m.compiledSql ? `<div class="sqltabs" role="tablist"><button type="button" class="on" data-sql="src">${T("Source (with Jinja)")}</button><button type="button" data-sql="cmp">${T("Compiled by dbt")}</button></div>` : ""}<pre data-pane="src">${esc(m.sql)}</pre>${m.compiledSql ? `<pre data-pane="cmp" hidden>${esc(m.compiledSql)}</pre>` : (VIEWER || !result.precision || result.precision.manifest ? "" : `<p class="k">${T("Add target/manifest.json to the project to also see the code compiled by dbt.")}</p>`)}</details>` : ""}`;
+      ${m.sql ? `<details class="sqlbox"><summary>${T("Show SQL")}</summary><div class="sqlbar">${m.compiledSql ? `<div class="sqltabs" role="tablist"><button type="button" class="on" data-sql="src">${T("Source (with Jinja)")}</button><button type="button" data-sql="cmp">${T("Compiled by dbt")}</button></div>` : ""}<button type="button" class="sqlcopy" title="${esc(T("Copy the code shown"))}">${T("Copy code")}</button></div><pre class="sql" data-pane="src">${sqlColor(m.sql)}</pre>${m.compiledSql ? `<pre class="sql" data-pane="cmp" hidden>${sqlColor(m.compiledSql)}</pre>` : (VIEWER || !result.precision || result.precision.manifest ? "" : `<p class="k">${T("Add target/manifest.json to the project to also see the code compiled by dbt.")}</p>`)}</details>` : ""}`;
 
   }
 
