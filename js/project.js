@@ -197,7 +197,7 @@
       }
       if (mf && mn) { if (compiled) mstat.compiledModels++; else mstat.rawModels++; } else if (mf) mstat.rawModels++;
       const rel = f.path.slice((mp || sp).length + 1);
-      addNode({ name, kind, compiled, path: f.path, folder: dirname(rel), sql: f.text, parsed, config: parsed.info.config || {}, columns: [], warnings: [], joins: [], starBases: [] });
+      addNode({ name, kind, compiled, compiledSql: (mn && mn.compiled) || "", path: f.path, folder: dirname(rel), sql: f.text, parsed, config: parsed.info.config || {}, columns: [], warnings: [], joins: [], starBases: [] });
     });
     files.filter((f) => f.path.endsWith(".csv") && under(f.path, seedPaths)).forEach((f) => {
       const header = f.text.split(/\r?\n/)[0] || "";
@@ -441,7 +441,7 @@
       tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
       tags: n.tagList, uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
       columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, feedsSources: n.feedsSources, isFinal: n.isFinal, depth: n.depth,
-      sql: n.sql, warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
+      sql: n.sql, compiledSql: n.compiledSql || "", warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
       transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
     })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
     const modelMap = new Map(models.map((m) => [m.name, m]));
@@ -672,7 +672,7 @@
       precision: result.precision, diff: result.diff,
       project: result.project, stats: result.stats, warnings: result.warnings, edges: result.edges, relationships: result.relationships, exposures: result.exposures,
       sources: result.sources,
-      models: result.models.map((m) => Object.assign({}, m, { sql: includeSql ? m.sql : "" })),
+      models: result.models.map((m) => Object.assign({}, m, { sql: includeSql ? m.sql : "", compiledSql: includeSql ? m.compiledSql || "" : "" })),
       meta: { generatedAt: new Date().toISOString(), includeSql: includeSql },
     };
   }

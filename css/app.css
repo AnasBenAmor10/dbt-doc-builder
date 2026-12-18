@@ -395,3 +395,8 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 .pinfo .pi b{font:600 15px var(--mono);overflow-wrap:anywhere}
 .pinfo .pi b.na{font-family:var(--font);font-weight:500;color:var(--muted)}
 .pinfo .pi .k{font-size:12px}
+
+/* ---------- model sheet: source / compiled code */
+.sqltabs{display:flex;gap:6px;margin:8px 0}
+.sqltabs button{padding:5px 12px;border:1px solid var(--line2);border-radius:999px;background:var(--surface);color:var(--muted);font:600 12.5px var(--font);cursor:pointer}
+.sqltabs button.on{background:var(--ink);color:var(--surface);border-color:var(--ink)}
