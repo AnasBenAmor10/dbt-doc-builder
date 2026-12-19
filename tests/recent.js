@@ -16,6 +16,7 @@ let fail = 0; const ok = (c, m) => { if (!c) { fail++; console.log("FAIL:", m); 
   ok(md === X.toMarkdown(r), "the Markdown export of a reopened copy equals the original");
   ok(R.available() === false, "no IndexedDB in node: the module reports it");
   ok((await R.list()).length === 0 && (await R.save(r, P.serialize, "x")) === false, "without IndexedDB: list is empty, save does nothing");
-  ok(R.enabled() === true, "remembering is on by default");
+  ok(R.enabled() === false, "remembering is off until the person turns it on (the copy holds the SQL code)");
+  ok(R.keyOf("jaffle_shop", "a.zip") !== R.keyOf("jaffle_shop", "b.zip") && R.keyOf("x", "") === "x", "two projects with the same name opened from different places get different entries");
   console.log(fail ? "FAILED" : "ALL PASSED"); process.exit(fail ? 1 : 0);
 })();

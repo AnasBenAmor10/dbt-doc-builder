@@ -6,7 +6,8 @@
   const idb = () => { try { return root.indexedDB || null; } catch (e) { return null; } };
   const store = () => { try { return root.localStorage || null; } catch (e) { return null; } };
 
-  const enabled = () => { const s = store(); try { return !s || s.getItem(FLAG) !== "off"; } catch (e) { return true; } };
+  // off until the person turns it on: the saved copy holds the SQL code, which may be a client's
+  const enabled = () => { const s = store(); try { return !!s && s.getItem(FLAG) === "on"; } catch (e) { return false; } };
   const setEnabled = (on) => { const s = store(); try { if (s) s.setItem(FLAG, on ? "on" : "off"); } catch (e) { /* storage blocked */ } };
   const available = () => !!idb();
 
@@ -28,6 +29,9 @@
   }));
   const req = (r) => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 
+  // one entry per project AND place it was opened from: two projects with the same dbt name (two clients, two branches) must not replace each other
+  const keyOf = (name, from) => (from ? name + " \u2014 " + from : name);
+
   /* the entries without their (large) data, newest first */
   async function list() {
     if (!available()) return [];
@@ -42,7 +46,7 @@
     if (!available() || !enabled()) return false;
     const name = result.project && result.project.name; if (!name) return false;
     const s = result.stats || {};
-    const entry = { id: name, name, savedAt: Date.now(), from: from || "", dbtVersion: (result.project && result.project.dbtVersion) || "",
+    const entry = { id: keyOf(name, from), name, savedAt: Date.now(), from: from || "", dbtVersion: (result.project && result.project.dbtVersion) || "",
       stats: { models: s.models || 0, sourceTables: s.sourceTables || 0, columns: s.columns || 0 }, data: JSON.stringify(serialize(result, { includeSql: true })) };
     await run("readwrite", async (st) => {
       st.put(entry);
@@ -54,7 +58,7 @@
   const remove = (id) => run("readwrite", (st) => { st.delete(id); });
   const clear = () => run("readwrite", (st) => { st.clear(); });
 
-  const api = { save, list, get, remove, clear, enabled, setEnabled, available, MAX };
+  const api = { save, list, get, remove, clear, enabled, setEnabled, available, keyOf, MAX };
   root.DbtDoc = root.DbtDoc || {};
   root.DbtDoc.recent = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
