@@ -111,7 +111,7 @@
 
   function show(res) {
     result = res;
-    lineageCache = null; sIndex = null; sFlat = []; tgCache = null; state.tgOn = false; state.tgSel = null; state.tgTypes = "none"; { const gi = $("#gs-input"); if (gi) { gi.value = ""; $("#gs-panel").hidden = true; } }
+    lineageCache = null; sIndex = null; sFlat = []; tgCache = null; state.tgOn = false; state.tgSel = null; state.tgKinds = null; { const gi = $("#gs-input"); if (gi) { gi.value = ""; $("#gs-panel").hidden = true; } }
     // open on a final dbt model that has columns (a snapshot or a select * with unknown columns is a poor first view)
     const firstFinal = result.models.find((m) => m.kind === "model" && m.isFinal && m.columns.length) || result.models.find((m) => m.isFinal && m.columns.length) || result.models.find((m) => m.isFinal) || result.models.find((m) => m.kind !== "seed");
     Object.assign(state, { srcSchema: "all", tab: "overview", model: firstFinal ? firstFinal.name : null, column: null, search: "", layer: "all", folder: "all", tag: "all", dagFocus: null, impactRel: null, impactCol: "" });
@@ -846,23 +846,32 @@
     let done = false; try { done = document.execCommand("copy"); } catch (e) { done = false; } ta.remove(); return done;
   }
   /* how the column types are checked: the person chooses */
-  function typeChoice(g) {
-    const nC = g.proposals.filter((p) => p.group === "contract").length, nT = g.proposals.filter((p) => p.group === "typetests").length;
-    const finalsC = new Set(g.proposals.filter((p) => p.group === "typetests").map((p) => p.model)).size;
+  /* the kinds of tests to generate: the person ticks the ones they want, a recommended set is ticked at first */
+  const KINDS = [
+    ["unique", "unique", "Probable keys: each value appears once.", true],
+    ["not_null", "not_null", "Probable keys: never empty.", true],
+    ["unique_combination_of_columns", "unique_combination_of_columns", "One row per combination of the GROUP BY columns (dbt_utils).", true],
+    ["relationships", "relationships", "Foreign keys: every value exists in the model it points to.", true],
+    ["accepted_values", "accepted_values", "The values a CASE further down expects.", true],
+    ["contract", "dbt contract", "data_type on every column of the final models and contract: enforced: true. dbt stops the build if a type changes. No package, no extra query.", true],
+    ["expect_column_values_to_be_of_type", "type tests", "One dbt_expectations test per column of the final models: a failed test instead of a stopped build, but one query per column.", false],
+  ];
+  const kindOf = (p) => (p.test === "contract" ? "contract" : p.test.split(".").pop());
+  const RECOMMENDED = () => new Set(KINDS.filter((k) => k[3]).map((k) => k[0]));
+  function kindChoice(g) {
+    const count = (k) => g.proposals.filter((p) => kindOf(p) === k).length;
     const why = g.typesUnknown.length ? `<div class="k tg-why">${T("No contract for {list}: {reason}", { list: g.typesUnknown.map((x) => modelChip(x.model)).join(""), reason: g.typesUnknown.some((x) => x.notProduced) && g.typesUnknown.every((x) => x.notProduced) ? T("a column is declared in the YAML but not produced by the SQL, and a contract needs both to list the same columns.") : hasCatalog() ? T("the type of some columns is unknown (computed without a cast, or not in catalog.json).") : T("the real column types are needed. Run <code>dbt docs generate</code> and load the project with its <code>target/</code> folder (catalog.json).") })}</div>` : "";
-    const opt = (val, title, text, n, extra) => `<label class="tg-opt ${state.tgTypes === val ? "on" : ""} ${n === 0 && val !== "none" ? "off" : ""}"><input type="radio" name="tg-types" value="${val}" ${state.tgTypes === val ? "checked" : ""} ${n === 0 && val !== "none" ? "disabled" : ""}><span><b>${title}</b><span class="k">${text}</span>${extra || ""}</span></label>`;
-    return `<div class="panel tg-types"><h3 style="margin-top:0">${T("Column types")}</h3><p class="k" style="margin-top:0">${T("Choose how dbt should check the types of the columns of the final models.")}</p><div class="tg-opts">
-      ${opt("none", T("No type check"), T("Only the tests above."), 1)}
-      ${opt("contract", T("dbt contract") + ` <span class="chip src">${T("recommended")}</span>`, T("Adds <code>data_type</code> to every column and <code>contract: enforced: true</code> to the model. dbt checks all the types when it builds the model and stops the build if one changes. No package, no extra query.") + " " + Tn(nC, "{n} final model can have one.", "{n} final models can have one."), nC, why)}
-      ${opt("tests", T("One test per column"), T("Adds <code>dbt_expectations.expect_column_values_to_be_of_type</code> to every column: a failed test, not a stopped build, but one query per column.") + " " + T("{a} tests on {b} final models.", { a: nT, b: finalsC }) + (g.hasExpect ? "" : " " + T("Needs the <code>dbt_expectations</code> package, which this project does not install: the tests are not chosen.")), nT)}
-    </div></div>`;
+    const pkg = (k) => (k === "unique_combination_of_columns" && !g.hasUtils ? T("needs the {pkg} package", { pkg: "dbt_utils" }) : k === "expect_column_values_to_be_of_type" && !g.hasExpect ? T("needs the {pkg} package", { pkg: "dbt_expectations" }) : "");
+    const box = ([k, label, text]) => { const n = count(k), on = n > 0 && state.tgKinds.has(k); return `<label class="tg-opt ${on ? "on" : ""} ${n ? "" : "off"}"><input type="checkbox" data-tg-kind="${k}" ${on ? "checked" : ""} ${n ? "" : "disabled"}><span><b>${k === label ? `<code>${esc(label)}</code>` : esc(T(label))} <span class="k">(${n})</span>${k === "contract" ? ` <span class="chip src">${T("recommended")}</span>` : ""}${pkg(k) ? ` <span class="chip warn">${pkg(k)}</span>` : ""}</b><span class="k">${T(text)}</span>${k === "contract" ? why : ""}</span></label>`; };
+    return `<div class="panel tg-types"><div class="tg-kinds-head"><h3 style="margin:0">${T("Kinds of tests to generate")}</h3><span style="flex:1"></span><button class="btn" id="tg-k-rec" type="button">${T("Recommended")}</button><button class="btn" id="tg-k-all" type="button">${T("Choose all")}</button><button class="btn" id="tg-k-none" type="button">${T("Choose none")}</button></div>
+      <p class="k">${T("Tick the kinds you want: only those are listed below and written in the YAML. The recommended ones are ticked at first. The contract and the type tests both check column types and can be ticked together.")}</p><div class="tg-opts">${KINDS.map(box).join("")}</div></div>`;
   }
   function testsTab(v) {
     const g = tgData(), s = g.summary;
-    if (!state.tgTypes) state.tgTypes = "none";
-    const shown = g.proposals.filter((p) => p.group === "tests" || (p.group === "contract" && state.tgTypes === "contract") || (p.group === "typetests" && state.tgTypes === "tests"));
+    if (!state.tgKinds) state.tgKinds = RECOMMENDED();
+    const shown = g.proposals.filter((p) => state.tgKinds.has(kindOf(p)));
     const nTests = g.proposals.filter((p) => p.group === "tests").length;
-    const head = `<p class="k">${T("The generator looks for the models and columns that have no test and proposes only the tests that can catch a real problem: <code>unique</code> and <code>not_null</code> on probable keys, <code>relationships</code> when a column points to the key of another model, and <code>accepted_values</code> when a CASE downstream only knows some values of a column. It proposes nothing on descriptive columns, nothing the SQL already guarantees and nothing an existing test already covers. Each test says why it is proposed, and you choose how the column types are checked. Your files are not changed: you download the YAML and review it.")}</p>`;
+    const head = `<p class="k">${T("The generator looks for the models and columns that have no test and proposes only the tests that can catch a real problem: <code>unique</code> and <code>not_null</code> on probable keys, <code>relationships</code> when a column points to the key of another model, and <code>accepted_values</code> when a CASE downstream only knows some values of a column. It proposes nothing on descriptive columns, nothing the SQL already guarantees and nothing an existing test already covers. Each test says why it is proposed, and you tick the kinds of tests you want, column types included. Your files are not changed: you download the YAML and review it.")}</p>`;
     const figures = `<div class="cards">
         <div class="card"><b>${s.modelsWithoutTests.length} / ${s.models}</b><span>${T("models without any test")}</span></div>
         <div class="card"><b>${s.columnsWithoutTests} / ${s.columns}</b><span>${T("columns without any test")}</span></div>
@@ -890,14 +899,14 @@
     const many = out.files.length > 1;
     const fileName = (f) => f.path.split("/").pop();
     v.innerHTML = `${head}${figures}
-      ${typeChoice(g)}
+      ${kindChoice(g)}
       <div class="toolbar tg-bar"><b>${T("{a} of {b} tests chosen", { a: chosen.length, b: shown.length })}</b>
-        <button class="btn" id="tg-all" type="button">${T("Choose all")}</button><button class="btn" id="tg-none" type="button">${T("Choose none")}</button>
+        <button class="btn" id="tg-all" type="button">${T("Tick every test")}</button><button class="btn" id="tg-none" type="button">${T("Untick every test")}</button>
         <span style="flex:1"></span>
         <button class="btn primary" id="tg-dl" type="button" ${out.files.length ? "" : "disabled"}>${many ? T("Download the YAML files (.zip)") : out.files.length ? T("Download {file}", { file: fileName(out.files[0]) }) : T("Download")}</button></div>
       ${needsUtils && !g.hasUtils ? `<p class="k">${T("Some tests come from the <code>dbt_utils</code> package, which this project does not install: they are not chosen by default. Add it to <code>packages.yml</code> and run <code>dbt deps</code> to use them.")}</p>` : ""}
       ${skipped}
-      ${shown.length ? "" : `<div class="panel tg-none"><b>${T("Nothing to propose.")}</b> <span class="k">${T("Every model already has the tests the generator knows how to suggest: keys, foreign keys and the values a CASE expects are covered.")}</span></div>`}
+      ${shown.length ? "" : `<div class="panel tg-none"><b>${T("No test to show.")}</b> <span class="k">${T("Tick at least one kind of test above that has proposals.")}</span></div>`}
       <div class="tablewrap" ${shown.length ? "" : "hidden"}><table class="tg-table"><thead><tr><th>${T("Model")}</th><th>${T("Column")}</th><th>${T("Test")}</th><th>${T("Why")}</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${out.files.length ? `<h3>${T("What you download")}</h3><p class="k">${T("Models that have no YAML entry yet go in a new file. For the models already described in a YAML file, the tests are added to that file, because dbt refuses a second entry for the same model: the lines already there stay as they are, the added lines are highlighted.")} ${T("Key used for the tests: <code>{key}</code> (the one your project uses, or the one of your dbt version).", { key: esc(out.key) })}</p>` : ""}
       ${out.files.map((f, i) => `<div class="panel tg-file"><div class="tg-file-head"><b>${esc(f.path)}</b> <span class="chip ${f.isNew ? "src" : ""}">${f.isNew ? T("new file") : T("existing file, lines added")}</span><span style="flex:1"></span><button class="btn ghost" data-tg-copy="${i}" type="button">${T("Copy")}</button></div>${yamlView(f)}</div>`).join("")}
@@ -905,7 +914,11 @@
     v.querySelectorAll("[data-tg]").forEach((c) => c.addEventListener("change", () => { state.tgSel.set(c.dataset.tg, c.checked); const y = window.scrollY; render(); window.scrollTo(0, y); }));
     $("#tg-all").addEventListener("click", () => { shown.forEach((p) => state.tgSel.set(p.id, true)); render(); });
     $("#tg-none").addEventListener("click", () => { shown.forEach((p) => state.tgSel.set(p.id, false)); render(); });
-    v.querySelectorAll('input[name="tg-types"]').forEach((r) => r.addEventListener("change", () => { state.tgTypes = r.value; const y = window.scrollY; render(); window.scrollTo(0, y); }));
+    const keep = () => { const y = window.scrollY; render(); window.scrollTo(0, y); };
+    v.querySelectorAll("[data-tg-kind]").forEach((c) => c.addEventListener("change", () => { if (c.checked) state.tgKinds.add(c.dataset.tgKind); else state.tgKinds.delete(c.dataset.tgKind); keep(); }));
+    $("#tg-k-rec").addEventListener("click", () => { state.tgKinds = RECOMMENDED(); keep(); });
+    $("#tg-k-all").addEventListener("click", () => { state.tgKinds = new Set(KINDS.map((k) => k[0])); keep(); });
+    $("#tg-k-none").addEventListener("click", () => { state.tgKinds = new Set(); keep(); });
     $("#tg-dl").addEventListener("click", () => {
       if (!out.files.length) return;
       if (!many) download(fileName(out.files[0]), out.files[0].text, "text/yaml;charset=utf-8");

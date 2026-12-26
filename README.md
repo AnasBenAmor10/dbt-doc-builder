@@ -10,7 +10,7 @@ Give it a dbt project folder, get the documentation:
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
 - **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
 - **Compare two versions** of a project (what changed, what may break)
-- **Test generator**: finds the models and columns without tests and proposes the useful dbt tests for them, each with its reason, plus a choice of how column types are checked (dbt contract or one test per column), as YAML to download
+- **Test generator**: finds the models and columns without tests and proposes the useful dbt tests for them, each with its reason, with the kinds of tests to tick (keys, foreign keys, accepted values, dbt contract, type tests), as YAML to download
 - **Exports**: coloured Excel workbook, Markdown, standalone HTML report, interactive HTML to share, JSON
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
@@ -72,10 +72,10 @@ The *Test generator* tab (and a box on the Overview when tests are missing) coun
 
 Nothing is proposed on descriptive columns, on what the SQL already guarantees (the output of a `CASE`, `COALESCE(x, 0)`, a `COUNT`) or on what an existing test already covers. Ephemeral models are left out (dbt cannot test them).
 
-**Column types**: you choose how the types of the final models are checked.
-- *No type check*.
-- *dbt contract* (recommended): `data_type` on every column and `contract: enforced: true` on the model. dbt checks all the types when it builds the model and stops the build if one changes. It needs the real types (`target/catalog.json` or `data_type` already in the YAML) and the same columns in the YAML and the SQL; the page says which models cannot have one and why.
-- *One test per column*: `dbt_expectations.expect_column_values_to_be_of_type`, a failed test instead of a stopped build, one query per column. Not chosen when the project does not install `dbt_expectations`.
+**Kinds of tests**: tick the kinds you want to generate; only those are listed and written in the YAML. The recommended ones are ticked at first, with *Recommended*, *Choose all* and *Choose none* buttons. Each test can still be ticked or unticked on its own.
+- `unique`, `not_null`, `unique_combination_of_columns` (dbt_utils), `relationships`, `accepted_values`: as above.
+- *dbt contract* (recommended): `data_type` on every column of the final models and `contract: enforced: true`. dbt checks all the types when it builds the model and stops the build if one changes. It needs the real types (`target/catalog.json` or `data_type` already in the YAML) and the same columns in the YAML and the SQL; the page says which models cannot have one and why.
+- *Type tests* (not ticked at first): one `dbt_expectations.expect_column_values_to_be_of_type` per column of the final models, a failed test instead of a stopped build, one query per column. They can be ticked together with the contract. Not chosen when the project does not install `dbt_expectations`.
 
 Tick or untick each test, then download:
 - a new `models/_generated_tests.yml` for the models that have no YAML entry yet;

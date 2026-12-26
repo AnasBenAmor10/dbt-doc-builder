@@ -437,7 +437,7 @@ pre.tg-yaml span.add{background:color-mix(in srgb,var(--c-mrt) 18%,var(--surface
 pre.tg-yaml span.del{background:color-mix(in srgb,var(--red) 14%,var(--surface));box-shadow:inset 3px 0 0 var(--red);text-decoration:line-through;opacity:.75}
 pre.tg-yaml span.fold{color:var(--muted);font-family:var(--font);font-size:12px;background:var(--surface);padding:2px 14px;margin:2px 0}
 .tg-types{margin:12px 0}
-.tg-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.tg-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;align-items:start}
 .tg-opt{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line2);border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--surface)}
 .tg-opt>span{display:flex;flex-direction:column;gap:4px}
 .tg-opt.on{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
@@ -445,3 +445,5 @@ pre.tg-yaml span.fold{color:var(--muted);font-family:var(--font);font-size:12px;
 .tg-opt input{margin-top:3px}
 .tg-why{margin-top:4px}
 .tg-opt>span{min-width:0}.tg-opt code{overflow-wrap:anywhere}
+.tg-kinds-head{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tg-opt b code{font-size:12.5px}
