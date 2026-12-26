@@ -848,23 +848,32 @@
   /* how the column types are checked: the person chooses */
   /* the kinds of tests to generate: the person ticks the ones they want, a recommended set is ticked at first */
   const KINDS = [
-    ["unique", "unique", "Probable keys: each value appears once.", true],
-    ["not_null", "not_null", "Probable keys: never empty.", true],
-    ["unique_combination_of_columns", "unique_combination_of_columns", "One row per combination of the GROUP BY columns (dbt_utils).", true],
-    ["relationships", "relationships", "Foreign keys: every value exists in the model it points to.", true],
-    ["accepted_values", "accepted_values", "The values a CASE further down expects.", true],
-    ["contract", "dbt contract", "data_type on every column of the final models and contract: enforced: true. dbt stops the build if a type changes. No package, no extra query.", true],
-    ["expect_column_values_to_be_of_type", "type tests", "One dbt_expectations test per column of the final models: a failed test instead of a stopped build, but one query per column.", false],
+    ["unique", "unique", "Each value appears once.", true, "keys"],
+    ["not_null", "not_null", "Never empty.", true, "keys"],
+    ["unique_combination_of_columns", "unique_combination_of_columns", "One row per combination of the GROUP BY columns.", true, "keys", "dbt_utils"],
+    ["relationships", "relationships", "Every value exists in the model it points to.", true, "rels"],
+    ["accepted_values", "accepted_values", "Only the values a CASE further down expects.", true, "values"],
+    ["contract", "dbt contract", "data_type on every column and contract: enforced: true. dbt stops the build if a type changes.", true, "types"],
+    ["expect_column_values_to_be_of_type", "Type tests", "One test per column: a failed test instead of a stopped build, one query per column.", false, "types", "dbt_expectations"],
   ];
+  const KIND_GROUPS = [["keys", "Key integrity", "On the probable keys of each model."], ["types", "Types and schema", "On the columns of the final models."], ["rels", "Relationships", "Between models."], ["values", "Values", "On columns with a known set of values."]]; // two by two: the long families side by side, then the short ones
   const kindOf = (p) => (p.test === "contract" ? "contract" : p.test.split(".").pop());
   const RECOMMENDED = () => new Set(KINDS.filter((k) => k[3]).map((k) => k[0]));
   function kindChoice(g) {
     const count = (k) => g.proposals.filter((p) => kindOf(p) === k).length;
-    const why = g.typesUnknown.length ? `<div class="k tg-why">${T("No contract for {list}: {reason}", { list: g.typesUnknown.map((x) => modelChip(x.model)).join(""), reason: g.typesUnknown.some((x) => x.notProduced) && g.typesUnknown.every((x) => x.notProduced) ? T("a column is declared in the YAML but not produced by the SQL, and a contract needs both to list the same columns.") : hasCatalog() ? T("the type of some columns is unknown (computed without a cast, or not in catalog.json).") : T("the real column types are needed. Run <code>dbt docs generate</code> and load the project with its <code>target/</code> folder (catalog.json).") })}</div>` : "";
-    const pkg = (k) => (k === "unique_combination_of_columns" && !g.hasUtils ? T("needs the {pkg} package", { pkg: "dbt_utils" }) : k === "expect_column_values_to_be_of_type" && !g.hasExpect ? T("needs the {pkg} package", { pkg: "dbt_expectations" }) : "");
-    const box = ([k, label, text]) => { const n = count(k), on = n > 0 && state.tgKinds.has(k); return `<label class="tg-opt ${on ? "on" : ""} ${n ? "" : "off"}"><input type="checkbox" data-tg-kind="${k}" ${on ? "checked" : ""} ${n ? "" : "disabled"}><span><b>${k === label ? `<code>${esc(label)}</code>` : esc(T(label))} <span class="k">(${n})</span>${k === "contract" ? ` <span class="chip src">${T("recommended")}</span>` : ""}${pkg(k) ? ` <span class="chip warn">${pkg(k)}</span>` : ""}</b><span class="k">${T(text)}</span>${k === "contract" ? why : ""}</span></label>`; };
-    return `<div class="panel tg-types"><div class="tg-kinds-head"><h3 style="margin:0">${T("Kinds of tests to generate")}</h3><span style="flex:1"></span><button class="btn" id="tg-k-rec" type="button">${T("Recommended")}</button><button class="btn" id="tg-k-all" type="button">${T("Choose all")}</button><button class="btn" id="tg-k-none" type="button">${T("Choose none")}</button></div>
-      <p class="k">${T("Tick the kinds you want: only those are listed below and written in the YAML. The recommended ones are ticked at first. The contract and the type tests both check column types and can be ticked together.")}</p><div class="tg-opts">${KINDS.map(box).join("")}</div></div>`;
+    const missingPkg = (pk) => (pk === "dbt_utils" ? !g.hasUtils : pk === "dbt_expectations" ? !g.hasExpect : false);
+    const why = g.typesUnknown.length ? `<div class="tg-k-note">${T("No contract for {list}: {reason}", { list: g.typesUnknown.map((x) => modelChip(x.model)).join(""), reason: g.typesUnknown.some((x) => x.notProduced) && g.typesUnknown.every((x) => x.notProduced) ? T("a column is declared in the YAML but not produced by the SQL, and a contract needs both to list the same columns.") : hasCatalog() ? T("the type of some columns is unknown (computed without a cast, or not in catalog.json).") : T("the real column types are needed. Run <code>dbt docs generate</code> and load the project with its <code>target/</code> folder (catalog.json).") })}</div>` : "";
+    const row = ([k, label, text, rec, grp, pk]) => {
+      const n = count(k), on = n > 0 && state.tgKinds.has(k);
+      const name = k === label ? `<code>${esc(label)}</code>` : `<b>${esc(T(label))}</b>`;
+      const tags = (k === "contract" ? `<span class="tg-tag rec">${T("recommended")}</span>` : "") + (pk ? `<span class="tg-tag ${missingPkg(pk) ? "miss" : ""}" title="${esc(missingPkg(pk) ? T("needs the {pkg} package", { pkg: pk }) : T("package {pkg} installed", { pkg: pk }))}">${esc(pk)}${missingPkg(pk) ? " · " + T("not installed") : ""}</span>` : "");
+      return `<label class="tg-k ${on ? "on" : ""} ${n ? "" : "off"}"><input type="checkbox" data-tg-kind="${k}" ${on ? "checked" : ""} ${n ? "" : "disabled"}><span class="tg-k-main"><span class="tg-k-name">${name}${tags}</span><span class="tg-k-text">${T(text)}</span>${k === "contract" ? why : ""}</span><span class="tg-k-n" title="${esc(T("proposed tests"))}">${n}</span></label>`;
+    };
+    const groups = KIND_GROUPS.map(([id, title, sub]) => `<section class="tg-g"><header><h4>${T(title)}</h4><span>${T(sub)}</span></header>${KINDS.filter((k) => k[4] === id).map(row).join("")}</section>`).join("");
+    const sel = KINDS.filter((k) => state.tgKinds.has(k[0]) && count(k[0])).length, avail = KINDS.filter((k) => count(k[0])).length;
+    return `<div class="panel tg-types"><div class="tg-kinds-head"><div><h3>${T("Kinds of tests to generate")}</h3><p class="k">${T("Only the ticked kinds are listed below and written in the YAML. The contract and the type tests can be ticked together.")}</p></div>
+      <div class="tg-seg" role="group"><span class="k">${T("{a} of {b} kinds", { a: sel, b: avail })}</span><button class="btn ghost" id="tg-k-rec" type="button">${T("Recommended")}</button><button class="btn ghost" id="tg-k-all" type="button">${T("Choose all")}</button><button class="btn ghost" id="tg-k-none" type="button">${T("Choose none")}</button></div></div>
+      <div class="tg-groups">${groups}</div></div>`;
   }
   function testsTab(v) {
     const g = tgData(), s = g.summary;
