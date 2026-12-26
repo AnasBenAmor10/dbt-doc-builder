@@ -421,7 +421,7 @@
         const L = c.slice(0, eq), R = c.slice(eq + 1);
         const lx = scanExpr(L, scope, env, {}), rx = scanExpr(R, scope, env, {});
         if (!lx.deps.length || !rx.deps.length) return;
-        out.joins.push({ type: j.type, table: joined.rel.label || joined.rel.id, left: { text: textOf(L), deps: lx.deps }, right: { text: textOf(R), deps: rx.deps }, rawOn: textOf(j.on) });
+        out.joins.push({ type: j.type, table: joined.rel.label || joined.rel.id, aliases: [...joined.names], left: { text: textOf(L), deps: lx.deps }, right: { text: textOf(R), deps: rx.deps }, rawOn: textOf(j.on) });
       });
     }
 

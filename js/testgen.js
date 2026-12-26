@@ -10,8 +10,8 @@
   const base = (name) => lc(name).split(".").pop(); // dbt_utils.accepted_range -> accepted_range
 
   /* --------------------------------------------------------------- naming */
-  const PREFIX = /^(stg|staging|base|int|intermediate|fct|fact|dim|mart|marts|rpt|report|agg|obt|snp|snap)_+/;
-  function entityOf(model) { // stg_shop__orders -> orders ; fct_orders -> orders
+  const PREFIX = /^(?:[a-z0-9]+_+)??(stg|staging|base|int|intermediate|fct|fact|dim|mart|marts|rpt|report|agg|obt|snp|snap)_+/; // also after a project prefix: diag_stg_sites
+  function entityOf(model) { // stg_shop__orders -> orders ; fct_orders -> orders ; proj_dim_sites -> sites
     let n = lc(model).replace(PREFIX, "");
     if (n.includes("__")) n = n.split("__").pop();
     return n;
@@ -23,7 +23,17 @@
     if (/s$/.test(w)) return w.slice(0, -1);
     return w;
   }
-  const isKeyName = (c) => /(^id$|_id$|_key$|_sk$|_pk$)/.test(lc(c));
+  /* how keys are named: order_id, order_key... and, in many warehouses, id_order, cd_site, code_site, num_order, no_order */
+  const KEY_TOK = ["id", "key", "sk", "pk", "code", "cd", "num", "numero", "no", "nr", "idt", "cle"];
+  const KEY_SUFFIX = new RegExp("_(" + KEY_TOK.join("|") + ")$"), KEY_PREFIX = new RegExp("^(" + KEY_TOK.join("|") + ")_");
+  const isKeyName = (c) => { const n = lc(c); return n === "id" || KEY_SUFFIX.test(n) || KEY_PREFIX.test(n); };
+  const keyEntity = (c) => lc(c).replace(KEY_SUFFIX, "").replace(KEY_PREFIX, ""); // id_site, site_id, cd_site -> site
+  function keyNames(ent) { // the names the key of a model about ent can have, the usual ones first
+    const sg = singular(ent), last = singular(ent.split("_").pop()), forms = [...new Set([sg, ent, last])];
+    const out = [`${sg}_id`, `${ent}_id`, `${sg}_key`, `${sg}_sk`, `${sg}_pk`, "id", `${last}_id`];
+    KEY_TOK.forEach((tk) => forms.forEach((f) => { out.push(`${tk}_${f}`, `${f}_${tk}`); }));
+    return [...new Set(out)];
+  }
 
   /* ------------------------------------------------------- existing tests */
   function existing(m) { // column name -> Set of test base names; model level -> Set
@@ -64,38 +74,77 @@
       ref = r; vals.forEach((v) => { const x = strVal(v); if (!values.includes(x)) values.push(x); });
     }
     const d = (c.deps || []).filter((x) => lc(x.col) === ref);
-    if (d.length !== 1 || !d[0].rel.startsWith("model:")) return null; // the column of a source: sources are not tested here yet
-    return { rel: d[0].rel.slice(6), col: d[0].col, values, hasElse };
+    if (d.length !== 1 || !/^(model|source):/.test(d[0].rel)) return null;
+    return { rel: d[0].rel.replace(/^model:/, ""), relId: d[0].rel, col: d[0].col, values, hasElse };
   }
   const isSurrogate = (expr) => /\b(generate_surrogate_key|surrogate_key)\s*\(/i.test(String(expr || ""));
 
   /* ---------------------------------------------------------- the rules */
-  function suggest(result) {
+  function suggest(result, opts) {
+    const chosenKeys = (opts && opts.keys) || new Map(); // model -> column chosen by the person as its key
     const t = I().t;
     const models = result.models.filter((m) => m.kind === "model");
     const hasUtils = (result.project.packages || []).some((p) => /dbt_utils|dbt-utils/i.test(p)) || result.models.some((m) => /\bdbt_utils\./.test(m.sql || ""));
     const hasExpect = (result.project.packages || []).some((p) => /dbt_expectations|dbt-expectations/i.test(p));
     const keys = new Map(); // model -> Map(col -> how the key was found)
     const proposals = [], skipped = [], keyless = [], typesUnknown = [];
-    let seq = 0;
     const add = (m, column, test, args, reason, vars, opts) => {
       opts = opts || {};
       const has = opts.needs === "dbt_utils" ? hasUtils : opts.needs === "dbt_expectations" ? hasExpect : true;
-      proposals.push({ id: "t" + (++seq), model: m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", group: opts.group || "tests", selected: opts.selected !== false && has });
+      proposals.push({ id: [m.isSource ? "source:" + m.name : m.name, column || "", test].join("|"), model: m.name, isSource: !!m.isSource, rel: m.isSource ? m.rel : "model:" + m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", group: opts.group || "tests", selected: opts.selected !== false && has });
     };
+    /* the declared sources, seen as tables to test: their columns are the declared ones and the ones the models read */
+    const srcs = (result.sources || []).filter((x) => x.declared && x.file).map((x) => {
+      const names = new Map(); x.columns.forEach((c) => names.set(lc(c.name), c)); (x.usedColumns || []).forEach((n) => { if (!names.has(lc(n))) names.set(lc(n), { name: n, tests: [] }); });
+      return { src: x, name: `${x.source}.${x.table}`, rel: x.id, isSource: true, columns: [...names.values()].map((c) => ({ name: c.name, kind: "direct", deps: [], tests: c.tests || [] })), tests: x.tests || [] };
+    });
+    const srcByRel = new Map(srcs.map((x) => [lc(x.rel), x]));
+    const keyFor = (rel) => keys.get(rel.startsWith("source:") ? (srcByRel.get(lc(rel)) || {}).rel || rel : rel.replace(/^model:/, ""));
     const upstreamSet = (name) => { const seen = new Set(), st = [name]; while (st.length) { const m = result.modelMap.get(st.pop()); if (!m) continue; m.upstream.forEach((u) => { if (!seen.has(u)) { seen.add(u); st.push(u); } }); } return seen; };
-    const uniqueTested = (rel, col) => {
-      if (rel.startsWith("source:")) { const s = result.sourceMap.get(rel); const c = s && s.columns.find((x) => lc(x.name) === lc(col)); return !!(c && (c.tests || []).some((x) => base(x.name) === "unique")); }
-      const name = rel.replace(/^model:/, ""), k = keys.get(name);
-      return !!(k && [...k.keys()].some((x) => lc(x) === lc(col)));
-    };
+    const uniqueTested = (rel, col) => { const k = keyFor(rel); return !!(k && [...k.keys()].some((x) => lc(x) === lc(col))); }; // tested unique, or proposed as a key
+    const upSources = (name) => { const out = new Set(); [name, ...upstreamSet(name)].forEach((n) => { const m = result.modelMap.get(n); if (m) (m.upstreamSources || []).forEach((r) => out.add(lc(r))); }); return out; };
     const ordered = models.slice().sort((a, b) => a.depth - b.depth);
+
+    /* 0. the keys of the source tables: an existing unique test, a column named after the table, or the column a staging
+       model copies as is from that table alone and whose name says it is the key of the model */
+    const sourcesKeyless = [];
+    const SWHY = {
+      existing: ["{col} is already tested unique: a key should also never be empty.", "high"],
+      chosen: ["You chose {col} as the key of this table: each value must appear once.", "high"],
+      name: ["{col} is named after the table ({entity}): it is probably its primary key.", "medium"],
+      id: ["{col} is the usual name of a primary key: it probably identifies one row.", "medium"],
+      downstream: ["{col} is copied as is into {model}, whose key it is by its name: it probably identifies one row of this table.", "medium"],
+    };
+    srcs.forEach((S) => {
+      const ex = existing(S), k = new Map(), byName = (n) => S.columns.find((c) => lc(c.name) === lc(n));
+      S.columns.forEach((c) => { if (ex.has(c.name, "unique")) k.set(c.name, { why: "existing" }); });
+      const pick = chosenKeys.get(S.rel); if (pick && byName(pick) && !k.has(byName(pick).name)) k.set(byName(pick).name, { why: "chosen" });
+      if (!k.size) {
+        const ents = [...new Set([entityOf(S.src.table), entityOf(S.src.identifier || S.src.table)])];
+        const hit = ents.map((e) => keyNames(e).map(byName).find(Boolean)).find(Boolean);
+        if (hit) k.set(hit.name, { why: lc(hit.name) === "id" ? "id" : "name", entity: ents[0] });
+      }
+      if (!k.size) models.forEach((m) => {
+        if (k.size || m.upstream.length || (m.upstreamSources || []).length !== 1 || lc(m.upstreamSources[0]) !== lc(S.rel) || (m.joins || []).length || /\bgroup\s+by\b/i.test(m.compiledSql || m.sql || "")) return;
+        const c = keyNames(entityOf(m.name)).map((n) => m.columns.find((x) => lc(x.name) === lc(n))).find(Boolean);
+        if (!c || !["direct", "rename", "cast"].includes(c.kind) || (c.deps || []).length !== 1 || lc(c.deps[0].rel) !== lc(S.rel)) return;
+        const sc = byName(c.deps[0].col); if (sc) k.set(sc.name, { why: "downstream", model: m.name });
+      });
+      keys.set(S.rel, k);
+      if (!k.size) sourcesKeyless.push(S.name);
+      k.forEach((info, col) => {
+        const [reason, confidence] = SWHY[info.why], vars = { col, entity: info.entity || "", model: info.model || "" };
+        if (!ex.has(col, "unique")) add(S, col, "unique", {}, reason, vars, { confidence });
+        if (!ex.has(col, "not_null")) add(S, col, "not_null", {}, info.why === "existing" ? reason : "A primary key must never be empty.", vars, { confidence });
+      });
+    });
 
     /* 1. primary keys, model by model from the sources to the final models (a key can be inherited) */
     ordered.forEach((m) => {
       const ex = existing(m), cols = m.columns.filter((c) => !c.notProduced), k = new Map();
       const byName = (n) => cols.find((c) => lc(c.name) === lc(n));
       cols.forEach((c) => { if (ex.has(c.name, "unique")) k.set(c.name, { why: "existing" }); });
+      const pick = chosenKeys.get(m.name); if (pick && byName(pick) && !k.has(byName(pick).name)) k.set(byName(pick).name, { why: "chosen" });
       if (m.materialization === "ephemeral") { keys.set(m.name, k); skipped.push({ model: m.name, why: "ephemeral" }); return; }
       const grouped = /\bgroup\s+by\b/i.test(m.compiledSql || m.sql || "");
       // the key declared for incremental updates
@@ -112,11 +161,27 @@
           if (uniqueTested(d.rel, d.col)) k.set(c.name, { why: "inherited", from: `${d.rel.replace(/^(model|source):/, "")}.${d.col}` });
         });
       }
+      // FROM a LEFT JOIN b ON b.key = a.x: each join meets at most one row, so the model keeps one row per row of a and its key
+      const joins = m.joins || [];
+      if (!k.size && joins.length && !grouped && !cols.some((c) => c.kind === "union")) {
+        const joined = new Set(); let safe = true;
+        joins.forEach((j) => {
+          const names = (j.aliases || [j.table]).map(lc), qual = (x) => { const b = lc(x.text).split("."); return b.length > 1 ? b[b.length - 2].replace(/"/g, "") : ""; };
+          const side = [j.left, j.right].find((x) => names.includes(qual(x))) || null, other = side === j.left ? j.right : j.left;
+          const one = side && (side.deps || []).length === 1 ? side.deps[0] : null;
+          if (!["left", "inner"].includes(lc(j.type)) || !one || /\b(and|or)\b/i.test(j.rawOn || "") || !(other && (other.deps || []).length === 1) || !uniqueTested(one.rel, one.col)) safe = false;
+          else joined.add(one.rel);
+        });
+        if (safe) cols.forEach((c) => {
+          if (k.has(c.name) || !["direct", "rename", "cast"].includes(c.kind) || (c.deps || []).length !== 1) return;
+          const d = c.deps[0];
+          if (!joined.has(d.rel) && uniqueTested(d.rel, d.col)) k.set(c.name, { why: "joined", from: `${d.rel.replace(/^(model|source):/, "")}.${d.col}` });
+        });
+      }
       // the column named after the model (orders -> order_id)
       if (!k.size) {
-        const ent = entityOf(m.name), sg = singular(ent), last = singular(ent.split("_").pop());
-        const cands = [`${sg}_id`, `${ent}_id`, `${sg}_key`, `${sg}_sk`, `${sg}_pk`, "id", `${last}_id`];
-        const hit = cands.map(byName).find(Boolean);
+        const ent = entityOf(m.name);
+        const hit = keyNames(ent).map(byName).find(Boolean);
         if (hit && !(grouped && hit.kind !== "direct" && hit.kind !== "rename")) k.set(hit.name, { why: lc(hit.name) === "id" ? "id" : "name", entity: ent });
       }
       // a query grouped by one column has one row per value of that column
@@ -138,8 +203,14 @@
         id: ["{col} is the usual name of a primary key: it probably identifies one row.", "medium"],
         grain: ["The query groups by {col}: there is one row per value.", "high"],
         existing: ["{col} is already tested unique: a key should also never be empty.", "high"],
+        chosen: ["You chose {col} as the key of this model: each value must appear once.", "high"],
+        joined: ["{col} keeps the key of {from}: the model starts from that table and each join meets at most one row (on the key of the joined table), so there is one row per row of {from}.", "high"],
       };
+      // a key kept from the table the model reads is already checked there: testing it again would run the same check twice.
+      // An incremental model is the exception, because a bad merge can add duplicates the input does not have.
+      const covered = (info) => (info.why === "inherited" || info.why === "joined") && m.materialization !== "incremental";
       k.forEach((info, col) => {
+        if (covered(info)) return;
         const [reason, confidence] = WHY[info.why];
         const vars = { col, from: info.from || "", entity: info.entity || "" };
         if (!ex.has(col, "unique")) add(m, col, "unique", {}, reason, vars, { confidence });
@@ -147,41 +218,80 @@
       });
     });
 
-    /* 2. foreign keys and the values a CASE expects */
-    const keyOwners = new Map(); // key column name -> [model]
-    keys.forEach((k, name) => k.forEach((_, col) => { const n = lc(col); if (!keyOwners.has(n)) keyOwners.set(n, []); keyOwners.get(n).push({ model: name, col }); }));
-    const relOf = new Map(); // "model.col" -> target model of its relationships test (existing or proposed)
-    models.forEach((m) => m.columns.forEach((c) => (c.tests || []).forEach((t) => { if (base(t.name) === "relationships" && t.args && t.args.to) relOf.set(lc(m.name + "." + c.name), lc(String(t.args.to).replace(/^ref\(\s*['"](.*)['"]\s*\)$/, "$1"))); })));
-    const valuesFor = new Map(); // "model.col" of an input column -> { m, col, values: Set, closed }
+    /* 2. foreign keys and the values a CASE expects, on the models and on the source tables */
+    const keyOwners = new Map(); // key column name -> [{ name, rel, col, isSource }]
+    keys.forEach((k, name) => k.forEach((_, col) => {
+      const n = lc(col), S = name.startsWith("source:") ? srcByRel.get(lc(name)) : null;
+      if (!S && !result.modelMap.has(name)) return;
+      if (!keyOwners.has(n)) keyOwners.set(n, []);
+      keyOwners.get(n).push(S ? { name: S.name, rel: S.rel, col, isSource: true, src: S.src } : { name, rel: "model:" + name, col, isSource: false });
+    }));
+    const toRel = (to) => { const t2 = String(to || "").trim(), r = t2.match(/^ref\(\s*['"](.*?)['"]\s*\)$/), so = t2.match(/^source\(\s*['"](.*?)['"]\s*,\s*['"](.*?)['"]\s*\)$/); return lc(r ? "model:" + r[1] : so ? `source:${so[1]}.${so[2]}` : t2); };
+    const relOf = new Map(); // "rel.col" -> rel of the target of its relationships test (existing or proposed)
+    models.forEach((m) => m.columns.forEach((c) => (c.tests || []).forEach((t) => { if (base(t.name) === "relationships" && t.args && t.args.to) relOf.set(lc("model:" + m.name + "." + c.name), toRel(t.args.to)); })));
+    srcs.forEach((S) => S.columns.forEach((c) => (c.tests || []).forEach((t) => { if (base(t.name) === "relationships" && t.args && t.args.to) relOf.set(lc(S.rel + "." + c.name), toRel(t.args.to)); })));
+    const ownerKeys = (rel) => keyFor(rel) || new Map();
+    const relTo = (x) => (x.isSource ? `source('${x.src.source}', '${x.src.table}')` : `ref('${x.name}')`);
+    // the owners of the key a foreign key column points to
+    const candidatesFor = (n, selfRel) => {
+      let cands = (keyOwners.get(n) || []).filter((x) => lc(x.rel) !== lc(selfRel));
+      const ent = keyEntity(n);
+      if (!cands.length && ent && ent !== n) keyOwners.forEach((list, kc) => { if (kc === "id") list.forEach((x) => { const e2 = entityOf(x.isSource ? x.src.table : x.name); if ((singular(e2) === ent || singular(e2.split("_").pop()) === ent) && lc(x.rel) !== lc(selfRel)) cands.push(x); }); });
+      return cands.filter((x) => { if (x.isSource) return true; const t2 = result.modelMap.get(x.name); return t2 && t2.materialization !== "ephemeral"; });
+    };
+    // a plain copy of a column already checked against a key of the same name only repeats that test
+    const copyOf = (c, best) => {
+      const d = (c.deps || []).length === 1 && ["direct", "rename", "cast"].includes(c.kind) ? c.deps[0] : null;
+      const prev = d ? relOf.get(lc(d.rel + "." + d.col)) : null;
+      if (!prev) return null;
+      const same = prev === lc(best.rel) || [...ownerKeys(prev).keys()].some((x) => lc(x) === lc(best.col));
+      return same ? prev : null;
+    };
+    const valuesFor = new Map(); // "rel.col" of an input column -> { relId, col, values, closed, by }
+    // source tables first: a foreign key between two tables of the warehouse is tested where it starts
+    srcs.forEach((S) => {
+      const ex = existing(S), k = keys.get(S.rel) || new Map();
+      S.columns.forEach((c) => {
+        const n = lc(c.name);
+        if (!isKeyName(n) || k.has(c.name) || ex.has(c.name, "relationships")) return;
+        const cands = candidatesFor(n, S.rel).filter((x) => x.isSource);
+        if (!cands.length) return;
+        const best = cands.sort((a2, b2) => (b2.src.source === S.src.source ? 1 : 0) - (a2.src.source === S.src.source ? 1 : 0))[0];
+        relOf.set(lc(S.rel + "." + c.name), lc(best.rel));
+        add(S, c.name, "relationships", { to: relTo(best), field: best.col }, "{col} looks like a foreign key to {to}.{field}, the key of that table: every value should exist there.", { col: c.name, to: best.name, field: best.col }, { confidence: "medium" });
+      });
+    });
     ordered.forEach((m) => {
       if (m.materialization === "ephemeral") return;
-      const ex = existing(m), k = keys.get(m.name) || new Map(), up = upstreamSet(m.name);
+      const ex = existing(m), k = keys.get(m.name) || new Map(), up = upstreamSet(m.name), upS = upSources(m.name), self = "model:" + m.name;
       m.columns.filter((c) => !c.notProduced).forEach((c) => {
         const n = lc(c.name);
         if (isKeyName(n) && !k.has(c.name) && !ex.has(c.name, "relationships")) {
-          let cands = (keyOwners.get(n) || []).filter((x) => x.model !== m.name);
-          const ent = n.replace(/_(id|key|sk|pk)$/, "");
-          if (!cands.length && ent) keyOwners.forEach((list, kc) => { if (kc === "id") list.forEach((x) => { if (singular(entityOf(x.model)) === ent && x.model !== m.name) cands.push(x); }); });
-          cands = cands.filter((x) => { const t2 = result.modelMap.get(x.model); return t2 && t2.materialization !== "ephemeral"; });
+          const cands = candidatesFor(n, self);
           if (cands.length) {
-            const layerOf = (x) => result.modelMap.get(x.model).layer;
-            const below = (x) => upstreamSet(x.model).has(m.name); // the target is built from this model: a test there would point downstream
-            const score = (x) => (up.has(x.model) ? 8 : 0) - (below(x) ? 6 : 0) + (layerOf(x) === m.layer ? 4 : 0) + (/^dim_/.test(x.model) ? 2 : 0) - result.modelMap.get(x.model).depth / 100;
-            const best = cands.sort((a, b) => score(b) - score(a))[0];
-            // a plain copy of a column already checked against the same model would only repeat that test
-            const d = (c.deps || []).length === 1 && ["direct", "rename"].includes(c.kind) ? c.deps[0] : null;
-            const copied = d && d.rel.startsWith("model:") && relOf.get(lc(d.rel.slice(6) + "." + d.col)) === lc(best.model);
-            if (!copied) {
-              relOf.set(lc(m.name + "." + c.name), lc(best.model));
-              add(m, c.name, "relationships", { to: `ref('${best.model}')`, field: best.col }, up.has(best.model) ? "{col} looks like a foreign key to {to}.{field}, the key of a model this one reads: every value should exist there." : "{col} looks like a foreign key to {to}.{field}, the key of that model: every value should exist there.", { col: c.name, to: best.model, field: best.col }, { confidence: up.has(best.model) ? "high" : "medium" });
-            }
+            const upOf = (x) => (x.isSource ? upS.has(lc(x.rel)) : up.has(x.name));
+            const below = (x) => !x.isSource && upstreamSet(x.name).has(m.name); // the target is built from this model: a test there would point downstream
+            const score = (x) => (upOf(x) ? 8 : 0) - (below(x) ? 6 : 0) + (!x.isSource && result.modelMap.get(x.name).layer === m.layer ? 4 : 0) + (!x.isSource && /^dim_/.test(x.name) ? 2 : 0) + (x.isSource ? 0 : 1) - (x.isSource ? 0 : result.modelMap.get(x.name).depth / 100);
+            const best = cands.sort((a2, b2) => score(b2) - score(a2))[0];
+            const prev = copyOf(c, best);
+            relOf.set(lc(self + "." + c.name), prev || lc(best.rel)); // a copy is checked through the column it copies
+            if (!prev) add(m, c.name, "relationships", { to: relTo(best), field: best.col }, upOf(best) ? "{col} looks like a foreign key to {to}.{field}, the key of a model this one reads: every value should exist there." : "{col} looks like a foreign key to {to}.{field}, the key of that model: every value should exist there.", { col: c.name, to: best.name, field: best.col }, { confidence: upOf(best) ? "high" : "medium" });
           }
         }
         // a CASE that turns the values of an input column into something else lists the values it expects
         const map = caseMapping(c);
+        if (map) { // the values come from further up when the column is only copied: test them where they start
+          for (let guard = 0; guard < 20 && map.relId.startsWith("model:"); guard++) {
+            const up2 = result.modelMap.get(map.relId.slice(6)), uc = up2 && up2.columns.find((x) => lc(x.name) === lc(map.col));
+            if (!uc || !["direct", "rename"].includes(uc.kind) || (uc.deps || []).length !== 1 || !/^(model|source):/.test(uc.deps[0].rel)) break;
+            if (uc.deps[0].rel.startsWith("source:") && !srcByRel.has(lc(uc.deps[0].rel))) break;
+            if (uc.deps[0].rel.startsWith("model:") && (result.modelMap.get(uc.deps[0].rel.slice(6)) || {}).materialization === "ephemeral") break;
+            map.relId = uc.deps[0].rel; map.col = uc.deps[0].col;
+          }
+        }
         if (map) {
-          const id = lc(map.rel + "." + map.col);
-          if (!valuesFor.has(id)) valuesFor.set(id, { rel: map.rel, col: map.col, values: [], closed: true, by: [] });
+          const id = lc(map.relId + "." + map.col);
+          if (!valuesFor.has(id)) valuesFor.set(id, { relId: map.relId, col: map.col, values: [], closed: true, by: [] });
           const v = valuesFor.get(id);
           map.values.forEach((x) => { if (!v.values.includes(x)) v.values.push(x); });
           v.closed = v.closed && !map.hasElse; v.by.push(m.name);
@@ -189,10 +299,12 @@
       });
     });
     valuesFor.forEach((v) => {
-      const t2 = result.modelMap.get(v.rel); if (!t2 || t2.kind !== "model" || t2.materialization === "ephemeral") return;
-      const c = t2.columns.find((x) => lc(x.name) === lc(v.col)); if (!c || c.notProduced) return;
-      if (existing(t2).has(c.name, "accepted_values") || v.values.length < 2 || v.values.length > 25) return;
-      add(t2, c.name, "accepted_values", { values: v.values }, v.closed ? "{by} turns {col} into something else with a CASE that only knows {values}: another value would come out empty." : "{by} handles {values} of {col} in a CASE and puts the rest in its ELSE: check that no other value is expected.", { col: c.name, by: [...new Set(v.by)].join(", "), values: v.values.map((x) => `'${x}'`).join(", ") }, { confidence: v.closed ? "high" : "medium", selected: v.closed });
+      let target, cols2;
+      if (v.relId.startsWith("source:")) { target = srcByRel.get(lc(v.relId)); if (!target) return; cols2 = target.columns; }
+      else { const t2 = result.modelMap.get(v.relId.slice(6)); if (!t2 || t2.kind !== "model" || t2.materialization === "ephemeral") return; target = t2; cols2 = t2.columns.filter((x) => !x.notProduced); }
+      const c = cols2.find((x) => lc(x.name) === lc(v.col)); if (!c) return;
+      if (existing(target).has(c.name, "accepted_values") || v.values.length < 2 || v.values.length > 25) return;
+      add(target, c.name, "accepted_values", { values: v.values }, v.closed ? "{by} turns {col} into something else with a CASE that only knows {values}: another value would come out empty." : "{by} handles {values} of {col} in a CASE and puts the rest in its ELSE: check that no other value is expected.", { col: c.name, by: [...new Set(v.by)].join(", "), values: v.values.map((x) => `'${x}'`).join(", ") }, { confidence: v.closed ? "high" : "medium", selected: v.closed });
     });
 
     /* 3. column types: a dbt contract on the final models, or one test per column with dbt_expectations. The person chooses. */
@@ -213,9 +325,11 @@
     const eligible = models.filter((m) => m.materialization !== "ephemeral");
     const cols = eligible.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced).length, 0);
     const colsUntested = eligible.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced && !(c.tests || []).length).length, 0);
+    const srcTests = (S) => S.tests.length + S.columns.reduce((a2, c) => a2 + c.tests.length, 0);
     return {
-      proposals, skipped, keyless, hasUtils, hasExpect, typesUnknown,
-      summary: { models: models.length, eligible: eligible.length, modelsWithoutTests: models.filter((m) => modelTestCount(m) === 0).map((m) => m.name), columns: cols, columnsWithoutTests: colsUntested },
+      proposals, skipped, keyless, sourcesKeyless, hasUtils, hasExpect, typesUnknown,
+      summary: { models: models.length, eligible: eligible.length, modelsWithoutTests: models.filter((m) => modelTestCount(m) === 0).map((m) => m.name), columns: cols, columnsWithoutTests: colsUntested,
+        sources: srcs.length, sourcesWithoutTests: srcs.filter((S) => !srcTests(S)).map((S) => S.name), sourceColumns: srcs.reduce((a2, S) => a2 + S.columns.length, 0), sourceColumnsWithoutTests: srcs.reduce((a2, S) => a2 + S.columns.filter((c) => !c.tests.length).length, 0) },
       t,
     };
   }
@@ -241,11 +355,13 @@
     });
     return out;
   }
-  const group = (list) => { // model -> { model: [p], cols: Map(col -> [p]), contract: p, types: Map(col -> data_type to write) }
+  const gkey = (p) => (p.isSource ? "source:" + p.model : p.model);
+  const group = (list) => { // model (or source:src.table) -> { model: [p], cols: Map(col -> [p]), contract: p, types: Map(col -> data_type to write) }
     const g = new Map();
     list.forEach((p) => {
-      if (!g.has(p.model)) g.set(p.model, { model: [], cols: new Map(), contract: null, types: new Map() });
-      const e = g.get(p.model), col = (n) => { if (!e.cols.has(n)) e.cols.set(n, []); return e.cols.get(n); };
+      const id = gkey(p);
+      if (!g.has(id)) { const sp2 = p.isSource ? String(p.rel || "").replace(/^source:/, "") : ""; const dot = sp2.indexOf("."); g.set(id, { model: [], cols: new Map(), contract: null, types: new Map(), isSource: !!p.isSource, label: p.model, src: p.isSource ? sp2.slice(0, dot) : "", table: p.isSource ? sp2.slice(dot + 1) : "" }); }
+      const e = g.get(id), col = (n) => { if (!e.cols.has(n)) e.cols.set(n, []); return e.cols.get(n); };
       if (p.test === "contract") { e.contract = p; p.args.columns.forEach((c) => { col(c.name); if (!c.declared) e.types.set(c.name, c.type); }); }
       else if (!p.column) e.model.push(p);
       else col(p.column).push(p);
@@ -254,21 +370,29 @@
   };
   const contractLines = (p, ind, withReason, t) => (withReason ? [sp(ind) + "# " + t(p.reason, p.vars).replace(/\s+/g, " ")] : []).concat([sp(ind) + "config:", sp(ind + 2) + "contract:", sp(ind + 4) + "enforced: true"]);
   const typeLine = (ind, ty) => sp(ind) + "data_type: " + scalar(ty);
+  function entryLines(e, name, at, key, t, withReason) { // one "- name:" item (a model, or a table of a source) and its tests, its dash at indent at
+    const out = [sp(at) + "- name: " + scalar(name)], ki = at + 2;
+    if (e.contract) out.push(...contractLines(e.contract, ki, withReason, t));
+    if (e.model.length) { out.push(sp(ki) + key + ":"); e.model.forEach((p) => out.push(...testLines(p, ki + 2, withReason, t))); }
+    if (e.cols.size) {
+      out.push(sp(ki) + "columns:");
+      e.cols.forEach((ps, col) => {
+        out.push(sp(ki + 2) + "- name: " + scalar(col));
+        if (e.types.has(col)) out.push(typeLine(ki + 4, e.types.get(col)));
+        if (ps.length) { out.push(sp(ki + 4) + key + ":"); ps.forEach((p) => out.push(...testLines(p, ki + 6, withReason, t))); }
+      });
+    }
+    return out;
+  }
   function newFile(groups, key, t, withReason) {
-    const out = ["version: 2", "", "models:"];
-    groups.forEach((e, name) => {
-      out.push("  - name: " + scalar(name));
-      if (e.contract) out.push(...contractLines(e.contract, 4, withReason, t));
-      if (e.model.length) { out.push("    " + key + ":"); e.model.forEach((p) => out.push(...testLines(p, 6, withReason, t))); }
-      if (e.cols.size) {
-        out.push("    columns:");
-        e.cols.forEach((ps, col) => {
-          out.push("      - name: " + scalar(col));
-          if (e.types.has(col)) out.push(typeLine(8, e.types.get(col)));
-          if (ps.length) { out.push("        " + key + ":"); ps.forEach((p) => out.push(...testLines(p, 10, withReason, t))); }
-        });
-      }
-    });
+    const out = ["version: 2", ""], mods = [...groups].filter(([, e]) => !e.isSource), srcs = [...groups].filter(([, e]) => e.isSource);
+    if (mods.length) { out.push("models:"); mods.forEach(([name, e]) => out.push(...entryLines(e, name, 2, key, t, withReason))); }
+    if (srcs.length) {
+      if (mods.length) out.push("");
+      out.push("sources:");
+      const bySrc = new Map(); srcs.forEach(([, e]) => { if (!bySrc.has(e.src)) bySrc.set(e.src, []); bySrc.get(e.src).push(e); });
+      bySrc.forEach((list, src) => { out.push("  - name: " + scalar(src), "    tables:"); list.forEach((e) => out.push(...entryLines(e, e.table, 6, key, t, withReason))); });
+    }
     return out.join("\n") + "\n";
   }
 
@@ -312,12 +436,18 @@
       return true;
     };
     const failed = [];
+    // the item of a model under models:, or of a table under sources: > tables: (searched again each time: lines move)
+    const locate = (name, e) => {
+      const top = L.findIndex((x, i) => content(i) && (e.isSource ? /^sources\s*:\s*(#.*)?$/ : /^models\s*:\s*(#.*)?$/).test(x.s));
+      if (top < 0) return null;
+      const list = items(top + 1, blockEnd(top, 0, true));
+      if (!e.isSource) return list.find((x) => lc(x.name) === lc(name)) || null;
+      const si = list.find((x) => lc(x.name) === lc(e.src)); if (!si) return null;
+      const tk = findKey(si.i, si.end, si.kInd, ["tables"]); if (!tk || tk.rest !== "") return null;
+      return items(tk.i + 1, blockEnd(tk.i, si.kInd, true)).find((x) => lc(x.name) === lc(e.table)) || null;
+    };
     for (const [name, e] of groups) {
-      // the models: block and the item of this model (searched again each time: lines move)
-      const top = L.findIndex((x, i) => content(i) && /^models\s*:\s*(#.*)?$/.test(x.s));
-      if (top < 0) { failed.push(name); continue; }
-      const topEnd = blockEnd(top, 0, true);
-      const it = items(top + 1, topEnd).find((x) => lc(x.name) === lc(name));
+      const it = locate(name, e);
       if (!it) { failed.push(name); continue; }
       let ok = true;
       const snapshot = L.map((x) => Object.assign({}, x));
@@ -333,11 +463,11 @@
           else insert(lastContent(cf.i, cEnd) + 1, [sp(ci) + "contract:", sp(ci + 2) + "enforced: true"]);
         }
       }
-      const it1 = ok && items(top + 1, blockEnd(top, 0, true)).find((x) => lc(x.name) === lc(name));
+      const it1 = ok && locate(name, e);
       if (ok && e.model.length) ok = addTests(it1.i, it1.end, it1.kInd, e.model) && ok;
       for (const [col, ps] of e.cols) {
         if (!ok) break;
-        const it2 = items(top + 1, blockEnd(top, 0, true)).find((x) => lc(x.name) === lc(name));
+        const it2 = locate(name, e);
         const ck = findKey(it2.i, it2.end, it2.kInd, ["columns"]);
         if (!ck) { insert(lastContent(it2.i, it2.end) + 1, [sp(it2.kInd) + "columns:"].concat(newCol(it2.kInd + 2, col, ps))); continue; }
         if (ck.rest !== "") { ok = false; break; }
@@ -362,12 +492,17 @@
   function verify(oldText, newText, groups, yaml) {
     if (!yaml) return true;
     const a = yaml.parse(oldText), b = yaml.parse(newText);
-    if (!a || !b || !Array.isArray(b.models)) return false;
+    if (!a || !b) return false;
     const tests = (o) => [].concat(o.data_tests || [], o.tests || []).map((x) => (typeof x === "string" ? x : Object.keys(x || {})[0]));
-    const find = (y, n) => (y.models || []).find((m) => m && lc(m.name) === lc(n));
-    for (const m of a.models || []) {
-      if (!m || !m.name) continue;
-      const nm = find(b, m.name); if (!nm) return false;
+    const entries = (y) => { // models by name, source tables as source:src.table
+      const out = new Map();
+      (Array.isArray(y.models) ? y.models : []).forEach((m) => { if (m && m.name) out.set(lc(m.name), m); });
+      (Array.isArray(y.sources) ? y.sources : []).forEach((so) => { if (so && so.name && Array.isArray(so.tables)) so.tables.forEach((tb) => { if (tb && tb.name) out.set(lc("source:" + so.name + "." + tb.name), tb); }); });
+      return out;
+    };
+    const ea = entries(a), eb = entries(b), find = (y, n) => (y === b ? eb : ea).get(lc(n));
+    for (const [id, m] of ea) {
+      const nm = find(b, id); if (!nm) return false;
       const keep = (x, y) => tests(x).every((tn) => tests(y).includes(tn));
       if (!keep(m, nm)) return false;
       for (const c of m.columns || []) { const nc = (nm.columns || []).find((x) => x && lc(x.name) === lc(c.name)); if (!nc || !keep(c, nc)) return false; }
@@ -375,7 +510,7 @@
       if (JSON.stringify(m.description) !== JSON.stringify(nm.description) || noContract(m.config) !== noContract(nm.config)) return false;
     }
     for (const [name, e] of groups) {
-      const nm = find(b, name); if (!nm) return false;
+      const nm = find(b, e.isSource ? `source:${e.src}.${e.table}` : name); if (!nm) return false;
       if (!e.model.every((p) => tests(nm).includes(p.test))) return false;
       if (e.contract && !(nm.config && nm.config.contract && nm.config.contract.enforced === true)) return false;
       for (const [col, ps] of e.cols) { const nc = (nm.columns || []).find((x) => x && lc(x.name) === lc(col)); if (!nc || !ps.every((p) => tests(nc).includes(p.test)) || (e.types.has(col) && !nc.data_type)) return false; }
@@ -393,10 +528,11 @@
     nested = dbtAtLeast(result, 1, 10) || [...texts.values()].some((x) => /^\s*arguments\s*:/m.test(x));
     const yaml = root.DbtDoc && root.DbtDoc.yaml;
     const fresh = [], byFile = new Map(), snippets = [];
-    const order = new Map(result.models.map((m, i) => [m.name, i]));
-    chosen = chosen.slice().sort((a, b) => (order.get(a.model) - order.get(b.model)) || (a.column ? 1 : 0) - (b.column ? 1 : 0));
+    const order = new Map(result.models.map((m, i) => [m.name, i])), sorder = new Map((result.sources || []).map((x, i) => [x.id, 100000 + i]));
+    const pos = (p) => (p.isSource ? sorder.get(p.rel) || 0 : order.get(p.model) || 0);
+    chosen = chosen.slice().sort((a, b) => (pos(a) - pos(b)) || (a.column ? 1 : 0) - (b.column ? 1 : 0));
     chosen.forEach((p) => {
-      const m = result.modelMap.get(p.model); const f = m && m.ymlFile;
+      const m = p.isSource ? result.sourceMap.get(p.rel) : result.modelMap.get(p.model); const f = m && (p.isSource ? m.file : m.ymlFile);
       if (!f) fresh.push(p);
       else { if (!byFile.has(f)) byFile.set(f, []); byFile.get(f).push(p); }
     });
@@ -413,7 +549,7 @@
         else merged.failed = [...g.keys()];
       }
       const failed = merged ? merged.failed : [...g.keys()];
-      failed.forEach((n) => snippets.push({ path, model: n, text: newFile(new Map([[n, g.get(n)]]), key, t, withReason).split("\n").slice(3).join("\n"), why: txt == null ? "notext" : "layout" }));
+      failed.forEach((n) => snippets.push({ path, model: g.get(n).label, isSource: g.get(n).isSource, text: newFile(new Map([[n, g.get(n)]]), key, t, withReason).split("\n").slice(3).join("\n"), why: txt == null ? "notext" : "layout" }));
     });
     return { files, snippets, key, nested };
   }

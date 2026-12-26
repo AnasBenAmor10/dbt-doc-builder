@@ -467,3 +467,7 @@ pre.tg-yaml span.fold{color:var(--muted);font-family:var(--font);font-size:12px;
 .tg-tag{font:500 11px var(--font);padding:0 6px;border-radius:5px;border:1px solid var(--line2);color:var(--muted);line-height:17px;white-space:nowrap}
 .tg-tag.rec{color:var(--tx-mrt);border-color:color-mix(in srgb,var(--c-mrt) 45%,var(--line))}
 .tg-tag.miss{color:var(--red);border-color:color-mix(in srgb,var(--red) 35%,var(--line))}
+
+/* test generator: choosing the key of the models where none was found */
+.tg-keys{margin-top:18px}.tg-keys h3{margin-top:0}.tg-keys-list{max-height:420px}.tg-keys select{min-width:220px;max-width:100%}
+.panel.tg-keys table td:first-child{width:45%}.panel.tg-keys table td:last-child:not(:first-child){text-align:left;white-space:normal}.panel.tg-keys tr.lvlrow td{width:auto}
