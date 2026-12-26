@@ -126,7 +126,7 @@
 
   function paintMeta() {
     const st = result.stats;
-    $("#project-meta").innerHTML = [["models", st.models], st.sourceTables || !st.seeds ? ["source tables", st.sourceTables] : null, st.seeds ? ["seeds", st.seeds] : null, ["columns", st.columns]].filter(Boolean).map(([l, n]) => `<span><b>${n}</b>${T(l)}</span>`).join("");
+    $("#project-meta").innerHTML = [[st.models, "model", "models"], st.sourceTables || !st.seeds ? [st.sourceTables, "source table", "source tables"] : null, st.seeds ? [st.seeds, "seed", "seeds"] : null, [st.columns, "column", "columns"]].filter(Boolean).map(([n, one, other]) => `<span><b>${n}</b>${Tn(n, one, other)}</span>`).join("");
   }
   function load(files, from) {
     loadNote(T("Analyzing…"));
@@ -150,10 +150,10 @@
     const when = (t) => new Date(t).toLocaleString(I.locale(), { dateStyle: "medium", timeStyle: "short" });
     box.hidden = false;
     box.innerHTML = `<h2>${T("Recent projects")}</h2>
-      ${items.length ? `<ul class="recent-list">${items.map((x) => `<li><div class="rc-main"><b>${esc(x.name)}</b><span class="k">${T("{m} models · {c} columns", { m: x.stats.models, c: x.stats.columns })}${x.dbtVersion ? " · dbt " + esc(x.dbtVersion) : ""} · ${esc(when(x.savedAt))}</span></div><div class="rc-act"><button type="button" class="btn" data-rc-open="${esc(x.id)}">${T("Open")}</button><button type="button" class="btn ghost" data-rc-del="${esc(x.id)}" aria-label="${esc(T("Forget {name}", { name: x.name }))}" title="${esc(T("Forget {name}", { name: x.name }))}">✕</button></div></li>`).join("")}</ul>`
+      ${items.length ? `<ul class="recent-list">${items.map((x) => `<li><div class="rc-main"><b>${esc(x.name)}</b>${x.from ? ` <span class="k">(${esc(x.from)})</span>` : ""}<span class="k">${T("{m} models · {c} columns", { m: x.stats.models, c: x.stats.columns })}${x.dbtVersion ? " · dbt " + esc(x.dbtVersion) : ""} · ${esc(when(x.savedAt))}</span></div><div class="rc-act"><button type="button" class="btn" data-rc-open="${esc(x.id)}">${T("Open")}</button><button type="button" class="btn ghost" data-rc-del="${esc(x.id)}" aria-label="${esc(T("Forget {name}", { name: x.name }))}" title="${esc(T("Forget {name}", { name: x.name }))}">✕</button></div></li>`).join("")}</ul>`
         : `<p class="k">${on ? T("The projects you open will appear here.") : T("Remembering projects is turned off.")}</p>`}
       <div class="recent-foot"><label><input type="checkbox" id="rc-on" ${on ? "checked" : ""}> ${T("Remember projects in this browser")}</label>${items.length ? `<button type="button" class="btn ghost" id="rc-clear">${T("Forget all")}</button>` : ""}</div>
-      <p class="k recent-note">${T("Kept only in this browser, with the SQL code. Nothing is uploaded. Open the folder again to refresh a project.")}</p>`;
+      <p class="k recent-note">${on ? T("Kept only in this browser, with the SQL code. Nothing is uploaded. Open the folder again to refresh a project. Turning this off forgets them.") : T("Off by default, because the copy keeps the SQL code in this browser. Turn it on to reopen your projects without loading them again.")}</p>`;
     box.querySelectorAll("[data-rc-open]").forEach((b) => b.addEventListener("click", async () => {
       b.disabled = true;
       try {
@@ -164,7 +164,11 @@
     }));
     box.querySelectorAll("[data-rc-del]").forEach((b) => b.addEventListener("click", async () => { await r.remove(b.dataset.rcDel); paintRecent(); }));
     const clr = $("#rc-clear"); if (clr) clr.addEventListener("click", async () => { await r.clear(); paintRecent(); });
-    $("#rc-on").addEventListener("change", (e) => { r.setEnabled(e.target.checked); paintRecent(); });
+    $("#rc-on").addEventListener("change", async (e) => { // turning it off also forgets what was kept, so no code stays behind
+      r.setEnabled(e.target.checked);
+      if (!e.target.checked) { try { await r.clear(); } catch (err) { /* storage blocked: nothing to forget */ } }
+      paintRecent();
+    });
   }
 
   /* ---------------------------------------------------------------- tabs */
@@ -225,7 +229,7 @@
   function overview(v) {
     const s = result.stats;
     const card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
-    const cov = (label, a, b) => `<div>${esc(T(label))}: <b>${a}/${b}</b> (${pct(a, b)}%)<div class="meter"><i style="width:${pct(a, b)}%"></i></div></div>`;
+    const cov = (label, a, b) => b ? `<div>${esc(T(label))}: <b>${a}/${b}</b> (${pct(a, b)}%)<div class="meter"><i style="width:${pct(a, b)}%"></i></div></div>` : `<div>${esc(T(label))}: <span class="k">${T("none declared")}</span></div>`; // 0/0 is not 0%
     const real = result.models.filter((m) => m.kind !== "seed");
     const warnList = [...result.warnings.map((w) => ["project", w])];
     real.forEach((m) => m.warnings.forEach((w) => warnList.push([m.name, w])));
@@ -239,8 +243,8 @@
       <div class="grid2">
         <div class="panel"><h3 style="margin-top:0">${T("Models by layer")}</h3>${bars(s.byLayer)}<h3>${T("Models by materialization")}</h3>${bars(s.byMaterialization)}${s.byIncrementalStrategy && Object.keys(s.byIncrementalStrategy).length ? `<h3>${T("Incremental models by strategy")}</h3>${bars(s.byIncrementalStrategy)}` : ""}</div>
         <div class="panel"><h3 style="margin-top:0">${T("Documentation coverage")}</h3>
-          ${cov("Models with a description", s.modelsDocumented, s.models + s.snapshots)}${cov("Columns with a description", s.columnsDocumented, s.columns)}
-          ${cov("Models with at least one test", s.models + s.snapshots - s.modelsWithoutTests.length, s.models + s.snapshots)}
+          ${cov(s.snapshots ? "Models and snapshots with a description" : "Models with a description", s.modelsDocumented, s.models + s.snapshots)}${cov("Columns with a description", s.columnsDocumented, s.columns)}
+          ${cov(s.snapshots ? "Models and snapshots with at least one test" : "Models with at least one test", s.models + s.snapshots - s.modelsWithoutTests.length, s.models + s.snapshots)}
           ${cov("Source tables used", s.sourceTablesUsed, s.sourceTables)}</div>
         <div class="panel"><h3 style="margin-top:0">${T("Most impactful models (downstream count)")}</h3>
           <table><tbody>${s.topDownstream.map((x) => `<tr><td>${modelChip(x.name)}</td><td>${Tn(x.n, "{n} model depends on it", "{n} models depend on it")}</td></tr>`).join("") || `<tr><td class="k">${T("No dependencies")}</td></tr>`}</tbody></table></div>
@@ -701,7 +705,7 @@
       <span class="pick"><button type="button" class="btn primary" aria-haspopup="true" aria-expanded="false">${T("Choose previous version")}</button><span class="pick-menu" hidden><label for="base-folder">${T("Folder")}</label><label for="base-zip">${T(".zip file")}</label></span></span><input id="base-folder" type="file" webkitdirectory directory multiple hidden /><input id="base-zip" type="file" accept=".zip" hidden />
       <span id="cmp-progress" class="progress" role="status"></span></div>`;
     if (!d) { v.innerHTML = `<p class="k">${T("Compare two versions of a project: which models, columns and sources were added, removed or changed, which column lineages moved, and which changes could break something downstream.")}</p>${loader}`; wireBaseline(); return; }
-    const s = d.summary, card = (n, l) => `<div class="card"><b>${n}</b><span>${T(l)}</span></div>`;
+    const s = d.summary, card = (n, l, one) => `<div class="card"><b>${n}</b><span>${one && typeof n === "number" ? Tn(n, one, l) : T(l)}</span></div>`;
     const cols = (m) => [
       m.columns.added.length ? `<div><span class="kind-direct">+</span> ${T("columns added:")} ${m.columns.added.map((c) => chip(c)).join("")}</div>` : "",
       m.columns.removed.length ? `<div><span class="kind-aggregation">−</span> ${T("columns removed:")} ${m.columns.removed.map((c) => chip(c, "warn")).join("")}</div>` : "",
@@ -713,7 +717,7 @@
     v.innerHTML = `${loader}
       <p><span class="k">${T("Previous")}</span> <b>${esc(DF.label(d.before, d))}</b>${d.before.generatedAt ? ` <span class="k">(${esc(new Date(d.before.generatedAt).toLocaleDateString(I.locale()))})</span>` : ""} → <span class="k">${T("New")}</span> <b>${esc(DF.label(d.after, d))}</b></p>
       ${s.same ? `<div class="panel">${T("No structural difference found between the two versions.")}</div>` : ""}
-      <div class="cards">${card(s.modelsAdded, "models added")}${card(s.modelsRemoved, "models removed")}${card(s.modelsChanged, "models changed")}${card(s.columnsAdded + " / " + s.columnsRemoved, "columns added / removed")}${card(s.lineageChanged, "column lineages changed")}${s.lineageBroken ? card(s.lineageBroken, "column lineages broken") : ""}${s.descriptionsChanged ? card(s.descriptionsChanged, "descriptions changed") : ""}${card(s.breaking, "possibly breaking")}${card(s.impacted, "downstream models to re-check")}${card(s.finalImpacted, "final models touched")}</div>
+      <div class="cards">${card(s.modelsAdded, "models added", "model added")}${card(s.modelsRemoved, "models removed", "model removed")}${card(s.modelsChanged, "models changed", "model changed")}${card(s.columnsAdded + " / " + s.columnsRemoved, "columns added / removed")}${card(s.lineageChanged, "column lineages changed", "column lineage changed")}${s.lineageBroken ? card(s.lineageBroken, "column lineages broken", "column lineage broken") : ""}${s.descriptionsChanged ? card(s.descriptionsChanged, "descriptions changed", "description changed") : ""}${card(s.breaking, "possibly breaking")}${card(s.impacted, "downstream models to re-check", "downstream model to re-check")}${card(s.finalImpacted, "final models touched", "final model touched")}</div>
       <div class="toolbar"><button class="btn ghost" id="cmp-md" type="button">${T("Download Markdown")}</button><button class="btn ghost" id="cmp-csv" type="button">${T("Download CSV")}</button></div>
       ${d.breaking.length ? `<h3>${T("Possibly breaking ({n})", { n: d.breaking.length })}</h3><div class="warnbox"><table><thead><tr><th>${T("Change")}</th><th>${T("Where")}</th><th>${T("Still used by")}</th></tr></thead><tbody>${d.breaking.map((b) => `<tr><td>${esc(T(b.kind))}</td><td><b>${esc(b.model)}${b.column ? "." + esc(b.column) : ""}</b></td><td>${b.usedBy.map(modelChip).join("")}</td></tr>`).join("")}</tbody></table></div>` : ""}
       ${d.models.added.length ? `<h3>${T("Models added ({n})", { n: d.models.added.length })}</h3><p>${d.models.added.map((m) => modelChip(m.name)).join("")}</p>` : ""}

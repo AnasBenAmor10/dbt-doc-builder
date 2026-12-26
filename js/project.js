@@ -242,6 +242,10 @@
       if (en === false || en === "false" || en === "False") disabled.push(n.name);
     });
     disabled.forEach((name) => nodes.delete(name));
+    if (mf) { // count what was really read, once the switched-off models are left out
+      const built = [...nodes.values()].filter((n) => n.kind !== "seed");
+      mstat.compiledModels = built.filter((n) => n.compiled).length; mstat.rawModels = built.length - mstat.compiledModels;
+    }
     if (disabled.length) warnings.push(`${disabled.length} model(s) are switched off with enabled=false and were left out, as dbt does: ${disabled.join(", ")}.`);
     Object.keys(ymlModels).forEach((k) => { if (!nodes.has(k) && !disabled.includes(k)) warnings.push(`Model ${k} is described in ${ymlModels[k].file} but no SQL file was found.`); });
 

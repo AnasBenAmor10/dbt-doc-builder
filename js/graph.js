@@ -29,9 +29,12 @@
     }
     const maxCount = Math.max(...layers.map((l) => byLayer.get(l).length));
     const xy = new Map();
+    // short layers are centred on the tallest one only while the graph is about a screen high; on a big project
+    // they start at the top, so the view does not open on an empty area
+    const centre = maxCount * (H + GY) <= 1200;
     layers.forEach((l, li) => {
       const list = byLayer.get(l).slice().sort((a, b) => pos.get(a.id) - pos.get(b.id));
-      const off = ((maxCount - list.length) * (H + GY)) / 2;
+      const off = centre ? ((maxCount - list.length) * (H + GY)) / 2 : 0;
       list.forEach((n, i) => xy.set(n.id, { x: 20 + li * (W + GX), y: 20 + off + i * (H + GY) }));
     });
     const totalW = 40 + layers.length * (W + GX) - GX, totalH = 40 + maxCount * (H + GY) - GY;
@@ -74,10 +77,9 @@
     function clear() { nodeEls.forEach((g) => g.classList.remove("sel", "dim")); edgeEls.forEach(({ p }) => p.classList.remove("dim", "hit")); }
     container.appendChild(svg);
     if (opts.selected && nodeEls.has(opts.selected)) select(opts.selected);
-    // Small layers are centred on the tallest one, so on a big project the top-left corner can be empty:
-    // open the view on the selected node, or else on the first node of the left-most layer.
-    const focus = xy.get(opts.selected) || xy.get(byLayer.get(layers[0]).slice().sort((a, b) => pos.get(a.id) - pos.get(b.id))[0].id);
-    if (focus && container.clientHeight) { container.scrollTop = Math.max(0, focus.y - container.clientHeight / 3); container.scrollLeft = Math.max(0, focus.x - 40); }
+    // open the view on the selected node, or else on the first node of the left-most layer
+    const sel = xy.get(opts.selected), focus = sel || xy.get(byLayer.get(layers[0]).slice().sort((a, b) => pos.get(a.id) - pos.get(b.id))[0].id);
+    if (focus && container.clientHeight) { container.scrollTop = Math.max(0, focus.y - (sel ? container.clientHeight / 3 : 20)); container.scrollLeft = Math.max(0, focus.x - 40); }
     svg.addEventListener("dblclick", clear);
     return { select, clear };
   }

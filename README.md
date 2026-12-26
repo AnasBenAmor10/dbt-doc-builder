@@ -15,13 +15,11 @@ Give it a dbt project folder, get the documentation:
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
 ## Demo
-A 2-minute video (English, 2 min 16 s) on the sample project: loading a project, sources, model and column lineage, impact analysis, comparing two versions and dark mode. Press play below.
+A 5-minute video (English, with voice-over and subtitles) on the sample project: loading a project, overview, sources, models and their SQL, model and column lineage, search, impact analysis, comparing two versions, exports, the shared interactive HTML, the `target/` artifacts, recent projects, English / French and dark mode.
 
+[![Watch the demo (MP4, 5 min)](docs/demo/dbt-doc-builder-demo.jpg)](docs/demo/dbt-doc-builder-demo.mp4)
 
-https://github.com/user-attachments/assets/35fd9161-f816-41e4-9299-87167b1443bb
-
-
-If the player does not load, [download the video (MP4)](https://github.com/AnasBenAmor10/dbt-doc-builder/raw/main/docs/demo/dbt-doc-builder-demo-en.mp4).
+[Watch the video (MP4)](docs/demo/dbt-doc-builder-demo.mp4) · [subtitles (SRT)](docs/demo/dbt-doc-builder-demo.srt)
 
 ## Tour of the tool
 The screenshots below use the sample project in `sample_project/` (a fictional shop).
@@ -108,6 +106,8 @@ After loading a project, click **Share as interactive HTML** (or the *Export* ta
 2. Choose **Document a project**, then **Select folder** or **Select .zip** (or drag the folder or the `.zip` onto the page). The folder, or the archive, must contain `dbt_project.yml`. Archives are unpacked in the browser; nothing is uploaded.
 3. Browse the tabs. Click a column in *Models & columns* to trace it.
 
+**Recent projects** (start screen): tick *Remember projects in this browser* to reopen your last 8 projects without loading them again. It is off by default because the saved copy contains the SQL code; it stays in this browser only (IndexedDB) and unticking it forgets everything saved. Two projects with the same name opened from different folders or `.zip` files are kept separately.
+
 Reads: `dbt_project.yml`, `models/**/*.sql`, `*.yml` (sources, models, seeds, snapshots, exposures), `seeds/*.csv` (header only), `snapshots/*.sql`. It ignores `dbt_packages/`, `logs/`, `.git/` and `target/` except the dbt artifacts below.
 
 ### More precise results with the dbt artifacts (optional)
@@ -132,11 +132,12 @@ Good to know:
 - Anything it could not understand is listed under *Things to review* (Overview tab) and in each model, so you know where to double-check.
 
 ## Files
-- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph), `js/i18n.js` (English / French texts)
+- `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph), `js/i18n.js` (English / French texts), `js/search.js` (search), `js/sqlhl.js` (SQL colouring), `js/unzip.js` (reads .zip files), `js/recent.js` (recent projects)
 - `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js` (run each with `node tests/<file>.js`)
-- `docs/screenshots/` the images used in this README
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js`, `tests/recent.js`, `tests/sqlhl.js` (run each with `node tests/<file>.js`)
+- `docs/screenshots/` the images used in this README, `docs/demo/` the demo video
+- `og-image.png` the picture shown when the link is shared (LinkedIn, Teams, Slack)
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
 - `tools/serve.js` optional local server (`node tools/serve.js`, then http://localhost:4000)
 

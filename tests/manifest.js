@@ -56,5 +56,8 @@ const other = P.analyze([{ path: "dbt_project.yml", text: "name: another\n" }, {
 ok(!other.precision.manifest && other.warnings.some((w) => /another project|belongs to/.test(w)), "manifest of another project is ignored");
 const bad = P.analyze(sqlFiles.concat([{ path: "target/manifest.json", text: "{not json" }]));
 ok(bad.warnings.some((w) => /manifest.json could not be read/.test(w)) && bad.models.length === 4, "broken manifest falls back to the SQL files");
+// a model switched off with enabled=false is not counted as read from its raw SQL (it is not built at all)
+const off = P.analyze(sqlFiles.concat([{ path: "models/old.sql", text: "{{ config(enabled=false) }}\nselect 1 as x" }, { path: "target/manifest.json", text: J(manifest) }]));
+ok(off.precision.compiledModels + off.precision.rawModels === off.models.filter((m) => m.kind !== "seed").length && !off.modelMap.has("old"), "compiled + raw counts only the models that are built: " + J({ c: off.precision.compiledModels, r: off.precision.rawModels }));
 console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
 process.exit(fail ? 1 : 0);

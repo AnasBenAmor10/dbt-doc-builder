@@ -375,7 +375,7 @@ body.in-app .gsearch{display:flex;flex:1 1 320px;max-width:600px;margin-right:au
 .gs-code span.hit{background:color-mix(in srgb,var(--c-mrt) 18%,var(--surface2));box-shadow:inset 3px 0 0 var(--c-mrt)}
 .gs-code i{display:inline-block;width:34px;color:var(--muted);font-style:normal;user-select:none}
 .gs-note,.gs-empty{padding:8px 10px;margin:0}
-@media (max-width:820px){body.in-app .gsearch{flex-basis:100%;max-width:none}.gs-panel{grid-template-columns:1fr;height:min(560px,75vh);overflow:auto}.gs-list{border-right:0;border-bottom:1px solid var(--line);max-height:240px}}
+@media (max-width:820px){body.in-app .gsearch{flex-basis:100%;max-width:none;min-width:0}.gs-panel{grid-template-columns:1fr;height:min(560px,75vh);overflow:auto}.gs-list{border-right:0;border-bottom:1px solid var(--line);max-height:240px}}
 
 /* ---------- notice when another project is being loaded over an open one */
 .load-note{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px;padding:8px 14px;border-radius:10px;border:1px solid var(--line2);background:var(--surface);color:var(--muted)}
