@@ -81,7 +81,8 @@
 
   /* ---------------------------------------------------------- the rules */
   function suggest(result, opts) {
-    const chosenKeys = (opts && opts.keys) || new Map(); // model -> column chosen by the person as its key
+    const chosenKeys = (opts && opts.keys) || new Map(); // model (or source:src.table) -> the columns the person chose as its key ([] = no key)
+    const chosenOf = (id) => { if (!chosenKeys.has(id)) return null; const v = chosenKeys.get(id); return Array.isArray(v) ? v : v ? [v] : []; };
     const t = I().t;
     const models = result.models.filter((m) => m.kind === "model");
     const hasUtils = (result.project.packages || []).some((p) => /dbt_utils|dbt-utils/i.test(p)) || result.models.some((m) => /\bdbt_utils\./.test(m.sql || ""));
@@ -91,10 +92,11 @@
     const add = (m, column, test, args, reason, vars, opts) => {
       opts = opts || {};
       const has = opts.needs === "dbt_utils" ? hasUtils : opts.needs === "dbt_expectations" ? hasExpect : true;
-      proposals.push({ id: [m.isSource ? "source:" + m.name : m.name, column || "", test].join("|"), model: m.name, isSource: !!m.isSource, rel: m.isSource ? m.rel : "model:" + m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", group: opts.group || "tests", selected: opts.selected !== false && has });
+      proposals.push({ id: [m.isSource ? "source:" + m.name : m.name, column || "", test].join("|"), model: m.name, isSource: !!m.isSource, rel: m.isSource ? m.rel : "model:" + m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", group: opts.group || "tests", selected: opts.selected !== false && (has || !!opts.wanted) });
     };
     /* the declared sources, seen as tables to test: their columns are the declared ones and the ones the models read */
-    const srcs = (result.sources || []).filter((x) => x.declared && x.file).map((x) => {
+    // without the source tables (the person's choice), the keys are found and tested on the models that read them
+    const srcs = (opts && opts.sources === false ? [] : result.sources || []).filter((x) => x.declared && x.file).map((x) => {
       const names = new Map(); x.columns.forEach((c) => names.set(lc(c.name), c)); (x.usedColumns || []).forEach((n) => { if (!names.has(lc(n))) names.set(lc(n), { name: n, tests: [] }); });
       return { src: x, name: `${x.source}.${x.table}`, rel: x.id, isSource: true, columns: [...names.values()].map((c) => ({ name: c.name, kind: "direct", deps: [], tests: c.tests || [] })), tests: x.tests || [] };
     });
@@ -104,6 +106,43 @@
     const uniqueTested = (rel, col) => { const k = keyFor(rel); return !!(k && [...k.keys()].some((x) => lc(x) === lc(col))); }; // tested unique, or proposed as a key
     const upSources = (name) => { const out = new Set(); [name, ...upstreamSet(name)].forEach((n) => { const m = result.modelMap.get(n); if (m) (m.upstreamSources || []).forEach((r) => out.add(lc(r))); }); return out; };
     const ordered = models.slice().sort((a, b) => a.depth - b.depth);
+    const composite = new Map(); // model or source id -> { cols, why, model }: a key made of several columns
+    const keysInfo = []; // the key of each table and model as the page shows it, to check or correct
+    // the side of a join that belongs to the joined table, and the other side
+    const joinSides = (j) => {
+      const names = (j.aliases || [j.table]).map(lc), qual = (x) => { const b = lc(x.text).split("."); return b.length > 1 ? b[b.length - 2].replace(/"/g, "") : ""; };
+      const side = [j.left, j.right].find((x) => names.includes(qual(x))) || null;
+      return { side, other: side === j.left ? j.right : side ? j.left : null, names };
+    };
+    // a table joined on several columns at once (a.x = b.x AND a.y = b.y) is probably keyed by those columns
+    const joinCombos = new Map(); // lc rel -> { cols, model }
+    models.forEach((m) => {
+      const groups = new Map();
+      (m.joins || []).forEach((j) => {
+        const { side, other, names } = joinSides(j);
+        if (!side || (side.deps || []).length !== 1 || !other || (other.deps || []).length !== 1 || /\bor\b/i.test(j.rawOn || "")) return;
+        const id = (j.rawOn || "") + "|" + names.join(",");
+        if (!groups.has(id)) groups.set(id, []); groups.get(id).push(side.deps[0]);
+      });
+      groups.forEach((list) => {
+        const rels = [...new Set(list.map((d) => lc(d.rel)))], cols = [...new Set(list.map((d) => d.col))];
+        if (rels.length === 1 && cols.length >= 2 && cols.length <= 4 && !joinCombos.has(rels[0])) joinCombos.set(rels[0], { cols, model: m.name });
+      });
+    });
+    const existingCombo = (x) => { const tt = (x.tests || []).find((t2) => base(t2.name) === "unique_combination_of_columns"); const c = tt && tt.args && tt.args.combination_of_columns; return Array.isArray(c) && c.length ? c.map(String) : null; };
+    const COMBO = {
+      chosen: ["You chose {cols} as the key: there should be one row per combination of these columns.", "high", true],
+      unique_key: ["The incremental unique_key is {cols}: there should be one row per combination of these columns.", "high", true],
+      group: ["The query groups by {cols}: there should be one row per combination of these columns.", "medium", false],
+      join: ["{model} joins this table on {cols} together: there should be one row per combination, otherwise the join repeats rows.", "medium", false],
+    };
+    const addCombo = (target, ex, comp) => {
+      const w = COMBO[comp.why]; if (!w) return; // an existing test: nothing to add
+      const vars = { cols: comp.cols.join(", "), model: comp.model || "" };
+      if (!ex.model.has("unique_combination_of_columns")) add(target, null, "dbt_utils.unique_combination_of_columns", { combination_of_columns: comp.cols }, w[0], vars, { needs: "dbt_utils", confidence: w[1], wanted: comp.why === "chosen" }); // a key the person chose stays ticked even without dbt_utils: the page says to install it
+      if (w[2]) comp.cols.forEach((c) => { if (!ex.has(c, "not_null")) add(target, c, "not_null", {}, "{col} is part of the key ({cols}): it must never be empty.", Object.assign({ col: c }, vars), { confidence: w[1] }); });
+    };
+    const pickCols = (pick, byName) => pick.map(byName).filter(Boolean).map((c) => c.name);
 
     /* 0. the keys of the source tables: an existing unique test, a column named after the table, or the column a staging
        model copies as is from that table alone and whose name says it is the key of the model */
@@ -118,20 +157,25 @@
     srcs.forEach((S) => {
       const ex = existing(S), k = new Map(), byName = (n) => S.columns.find((c) => lc(c.name) === lc(n));
       S.columns.forEach((c) => { if (ex.has(c.name, "unique")) k.set(c.name, { why: "existing" }); });
-      const pick = chosenKeys.get(S.rel); if (pick && byName(pick) && !k.has(byName(pick).name)) k.set(byName(pick).name, { why: "chosen" });
-      if (!k.size) {
+      const pick = chosenOf(S.rel), ec = existingCombo(S);
+      if (pick) { const pc = pickCols(pick, byName); if (pc.length === 1) { if (!k.has(pc[0])) k.set(pc[0], { why: "chosen" }); } else if (pc.length > 1) composite.set(S.rel, { cols: pc, why: "chosen" }); }
+      else if (ec && !k.size) composite.set(S.rel, { cols: ec, why: "existing" });
+      if (!k.size && !pick && !composite.has(S.rel)) {
         const ents = [...new Set([entityOf(S.src.table), entityOf(S.src.identifier || S.src.table)])];
         const hit = ents.map((e) => keyNames(e).map(byName).find(Boolean)).find(Boolean);
         if (hit) k.set(hit.name, { why: lc(hit.name) === "id" ? "id" : "name", entity: ents[0] });
       }
-      if (!k.size) models.forEach((m) => {
+      if (!k.size && !pick && !composite.has(S.rel)) models.forEach((m) => {
         if (k.size || m.upstream.length || (m.upstreamSources || []).length !== 1 || lc(m.upstreamSources[0]) !== lc(S.rel) || (m.joins || []).length || /\bgroup\s+by\b/i.test(m.compiledSql || m.sql || "")) return;
         const c = keyNames(entityOf(m.name)).map((n) => m.columns.find((x) => lc(x.name) === lc(n))).find(Boolean);
         if (!c || !["direct", "rename", "cast"].includes(c.kind) || (c.deps || []).length !== 1 || lc(c.deps[0].rel) !== lc(S.rel)) return;
         const sc = byName(c.deps[0].col); if (sc) k.set(sc.name, { why: "downstream", model: m.name });
       });
+      if (!k.size && !pick && !composite.has(S.rel)) { const jc = joinCombos.get(lc(S.rel)), pc = jc && pickCols(jc.cols, byName); if (pc && pc.length === jc.cols.length) composite.set(S.rel, { cols: pc, why: "join", model: jc.model }); }
       keys.set(S.rel, k);
-      if (!k.size) sourcesKeyless.push(S.name);
+      const comp = composite.get(S.rel); if (comp) addCombo(S, ex, comp);
+      if (!k.size && !comp && !pick) sourcesKeyless.push(S.name);
+      keysInfo.push({ id: S.rel, label: S.name, isSource: true, cols: comp ? comp.cols : [...k.keys()], why: comp ? comp.why : k.size ? [...k.values()][0].why : "", chosen: !!pick, columns: S.columns.map((c) => c.name) });
       k.forEach((info, col) => {
         const [reason, confidence] = SWHY[info.why], vars = { col, entity: info.entity || "", model: info.model || "" };
         if (!ex.has(col, "unique")) add(S, col, "unique", {}, reason, vars, { confidence });
@@ -144,30 +188,39 @@
       const ex = existing(m), cols = m.columns.filter((c) => !c.notProduced), k = new Map();
       const byName = (n) => cols.find((c) => lc(c.name) === lc(n));
       cols.forEach((c) => { if (ex.has(c.name, "unique")) k.set(c.name, { why: "existing" }); });
-      const pick = chosenKeys.get(m.name); if (pick && byName(pick) && !k.has(byName(pick).name)) k.set(byName(pick).name, { why: "chosen" });
       if (m.materialization === "ephemeral") { keys.set(m.name, k); skipped.push({ model: m.name, why: "ephemeral" }); return; }
+      const pick = chosenOf(m.name), ec = existingCombo(m);
+      if (pick) { const pc = pickCols(pick, byName); if (pc.length === 1) { if (!k.has(pc[0])) k.set(pc[0], { why: "chosen" }); } else if (pc.length > 1) composite.set(m.name, { cols: pc, why: "chosen" }); }
+      else if (ec && !k.size) composite.set(m.name, { cols: ec, why: "existing" });
+      const detect = !pick && !composite.has(m.name);
       const grouped = /\bgroup\s+by\b/i.test(m.compiledSql || m.sql || "");
       // the key declared for incremental updates
       const uk = m.uniqueKey; const ukList = Array.isArray(uk) ? uk : uk ? String(uk).replace(/^\[|\]$/g, "").split(",").map((x) => x.trim().replace(/^['"]|['"]$/g, "")).filter(Boolean) : [];
-      if (ukList.length === 1 && byName(ukList[0])) k.set(byName(ukList[0]).name, { why: "unique_key" });
+      if (detect && ukList.length === 1 && byName(ukList[0])) k.set(byName(ukList[0]).name, { why: "unique_key" });
+      if (detect && ukList.length > 1 && ukList.every(byName)) composite.set(m.name, { cols: ukList.map((x) => byName(x).name), why: "unique_key" });
       // a surrogate key built by dbt_utils
-      cols.forEach((c) => { if (isSurrogate(c.expr) && !k.has(c.name)) k.set(c.name, { why: "surrogate" }); });
+      if (detect) cols.forEach((c) => { if (isSurrogate(c.expr) && !k.has(c.name)) k.set(c.name, { why: "surrogate" }); });
       // the key of the only table the model reads, kept as it is
       const inputs = m.upstream.length + (m.upstreamSources || []).length;
-      if (inputs === 1 && !(m.joins || []).length && !grouped && !cols.some((c) => c.kind === "union")) {
+      if (detect && inputs === 1 && !(m.joins || []).length && !grouped && !cols.some((c) => c.kind === "union")) {
         cols.forEach((c) => {
           if (k.has(c.name) || !["direct", "rename", "cast"].includes(c.kind) || (c.deps || []).length !== 1) return;
           const d = c.deps[0];
           if (uniqueTested(d.rel, d.col)) k.set(c.name, { why: "inherited", from: `${d.rel.replace(/^(model|source):/, "")}.${d.col}` });
         });
+        // a key of several columns, all copied as they are: the model keeps it too
+        const inRel = m.upstream.length ? "model:" + m.upstream[0] : m.upstreamSources[0], upComp = composite.get(inRel.startsWith("source:") ? ((srcByRel.get(lc(inRel)) || {}).rel || inRel) : inRel.slice(6));
+        if (!k.size && upComp) {
+          const mapped = upComp.cols.map((uc) => cols.find((c) => ["direct", "rename", "cast"].includes(c.kind) && (c.deps || []).length === 1 && lc(c.deps[0].rel) === lc(inRel) && lc(c.deps[0].col) === lc(uc)));
+          if (mapped.every(Boolean)) composite.set(m.name, { cols: mapped.map((c) => c.name), why: "inherited", from: inRel.replace(/^(model|source):/, "") });
+        }
       }
       // FROM a LEFT JOIN b ON b.key = a.x: each join meets at most one row, so the model keeps one row per row of a and its key
       const joins = m.joins || [];
-      if (!k.size && joins.length && !grouped && !cols.some((c) => c.kind === "union")) {
+      if (detect && !k.size && joins.length && !grouped && !cols.some((c) => c.kind === "union")) {
         const joined = new Set(); let safe = true;
         joins.forEach((j) => {
-          const names = (j.aliases || [j.table]).map(lc), qual = (x) => { const b = lc(x.text).split("."); return b.length > 1 ? b[b.length - 2].replace(/"/g, "") : ""; };
-          const side = [j.left, j.right].find((x) => names.includes(qual(x))) || null, other = side === j.left ? j.right : j.left;
+          const { side, other } = joinSides(j);
           const one = side && (side.deps || []).length === 1 ? side.deps[0] : null;
           if (!["left", "inner"].includes(lc(j.type)) || !one || /\b(and|or)\b/i.test(j.rawOn || "") || !(other && (other.deps || []).length === 1) || !uniqueTested(one.rel, one.col)) safe = false;
           else joined.add(one.rel);
@@ -179,22 +232,22 @@
         });
       }
       // the column named after the model (orders -> order_id)
-      if (!k.size) {
+      if (detect && !k.size && !composite.has(m.name)) {
         const ent = entityOf(m.name);
         const hit = keyNames(ent).map(byName).find(Boolean);
         if (hit && !(grouped && hit.kind !== "direct" && hit.kind !== "rename")) k.set(hit.name, { why: lc(hit.name) === "id" ? "id" : "name", entity: ent });
       }
       // a query grouped by one column has one row per value of that column
-      if (!k.size && grouped) {
+      if (detect && !k.size && !composite.has(m.name) && grouped) {
         const plain = cols.filter((c) => c.kind !== "aggregation"), agg = cols.filter((c) => c.kind === "aggregation");
         if (agg.length && plain.length === 1) k.set(plain[0].name, { why: "grain" });
-        else if (agg.length && plain.length >= 2 && plain.length <= 4 && !ex.model.has("unique_combination_of_columns"))
-          add(m, null, "dbt_utils.unique_combination_of_columns", { combination_of_columns: plain.map((c) => c.name) }, "The query groups by {cols}: there should be one row per combination of these columns.", { cols: plain.map((c) => c.name).join(", ") }, { needs: "dbt_utils", confidence: "medium" });
+        else if (agg.length && plain.length >= 2 && plain.length <= 4) composite.set(m.name, { cols: plain.map((c) => c.name), why: "group" });
       }
-      if (ukList.length > 1 && !ex.model.has("unique_combination_of_columns") && ukList.every(byName))
-        add(m, null, "dbt_utils.unique_combination_of_columns", { combination_of_columns: ukList.map((x) => byName(x).name) }, "The incremental unique_key is {cols}: there should be one row per combination of these columns.", { cols: ukList.join(", ") }, { needs: "dbt_utils" });
+      if (detect && !k.size && !composite.has(m.name)) { const jc = joinCombos.get(lc("model:" + m.name)), pc = jc && pickCols(jc.cols, byName); if (pc && pc.length === jc.cols.length) composite.set(m.name, { cols: pc, why: "join", model: jc.model }); }
       keys.set(m.name, k);
-      if (!k.size && !proposals.some((p) => p.model === m.name && p.test.endsWith("unique_combination_of_columns"))) keyless.push(m.name);
+      const comp = composite.get(m.name); if (comp) addCombo(m, ex, comp);
+      if (!k.size && !comp && !pick) keyless.push(m.name);
+      keysInfo.push({ id: m.name, label: m.name, isSource: false, cols: comp ? comp.cols : [...k.keys()], why: comp ? comp.why : k.size ? [...k.values()][0].why : "", chosen: !!pick, columns: cols.map((c) => c.name) });
       const WHY = {
         unique_key: ["{col} is the unique_key of this incremental model: each value must appear once.", "high"],
         surrogate: ["{col} is a surrogate key built with generate_surrogate_key: it identifies one row.", "high"],
@@ -327,7 +380,7 @@
     const colsUntested = eligible.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced && !(c.tests || []).length).length, 0);
     const srcTests = (S) => S.tests.length + S.columns.reduce((a2, c) => a2 + c.tests.length, 0);
     return {
-      proposals, skipped, keyless, sourcesKeyless, hasUtils, hasExpect, typesUnknown,
+      proposals, skipped, keyless, sourcesKeyless, keysInfo, hasUtils, hasExpect, typesUnknown,
       summary: { models: models.length, eligible: eligible.length, modelsWithoutTests: models.filter((m) => modelTestCount(m) === 0).map((m) => m.name), columns: cols, columnsWithoutTests: colsUntested,
         sources: srcs.length, sourcesWithoutTests: srcs.filter((S) => !srcTests(S)).map((S) => S.name), sourceColumns: srcs.reduce((a2, S) => a2 + S.columns.length, 0), sourceColumnsWithoutTests: srcs.reduce((a2, S) => a2 + S.columns.filter((c) => !c.tests.length).length, 0) },
       t,
