@@ -73,7 +73,9 @@ The *Test generator* tab (and a box on the Overview when tests are missing) coun
 
 Nothing is proposed on descriptive columns, on what the SQL already guarantees (the output of a `CASE`, `COALESCE(x, 0)`, a `COUNT`) or on what an existing test already covers. Ephemeral models are left out (dbt cannot test them).
 
-When no key can be recognised in a table or a model, the page lists them and lets you choose the key column: its tests are proposed, and the columns that point to it get a `relationships` test. It never says everything is tested when it simply found no key.
+**Keys**: the page lists the key of every table and model, how it was found, and lets you correct it: choose another column, tick several columns when the key is a combination (`dbt_utils.unique_combination_of_columns` plus `not_null` on each column), say there is none, or go back to the detected key. Tables and models without a recognised key come first. A table joined on several columns together, or a query grouped by a few columns, is proposed a composite key, marked *probable*. The page never says everything is tested when it simply found no key.
+
+**Sources or models**: the proposed tests are listed by category, with a counter and buttons to tick or untick a whole category. *Do not test the sources* removes the source tables in one click; their keys are then tested on the models that read them, so nothing is lost.
 
 **Kinds of tests**: tick the kinds you want to generate; only those are listed and written in the YAML. The recommended ones are ticked at first, with *Recommended*, *Choose all* and *Choose none* buttons. Each test can still be ticked or unticked on its own.
 - `unique`, `not_null`, `unique_combination_of_columns` (dbt_utils), `relationships`, `accepted_values`: as above.

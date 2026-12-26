@@ -160,9 +160,40 @@ const keyless = { "dbt_project.yml": "name: k\n", "models/stg_a.sql": "SELECT X,
 const SK = TG.suggest(P.analyze(f(keyless)));
 ok(!SK.proposals.length && SK.keyless.join() === "stg_a", "no key found: nothing proposed, and the model is listed as keyless so the page does not say it is tested");
 
+// ---- keys made of several columns, and keys corrected by the person
+const ck = {
+  "dbt_project.yml": "name: ck\n",
+  "models/src.yml": "version: 2\nsources:\n  - name: RAW\n    tables:\n      - name: SITE\n      - name: STOCK\n      - name: MESURE\n",
+  "models/stg_raw_site.sql": "SELECT CD_SITE, LB_SITE FROM {{ source('RAW', 'SITE') }}",
+  "models/stg_raw_stock.sql": "SELECT CD_SITE, CD_ARTICLE, QTE FROM {{ source('RAW', 'STOCK') }}",
+  "models/stg_raw_mesure.sql": "SELECT ID_CAPTEUR, DT_MESURE, VALEUR FROM {{ source('RAW', 'MESURE') }}",
+  "models/mvt_stock.sql": "SELECT M.CD_SITE, M.CD_ARTICLE, M.QTE, S.QTE AS QTE_STOCK FROM {{ ref('stg_raw_stock') }} M LEFT JOIN {{ ref('stg_raw_stock') }} S ON S.CD_SITE = M.CD_SITE AND S.CD_ARTICLE = M.CD_ARTICLE",
+};
+const RC = P.analyze(f(ck)), SC = TG.suggest(RC);
+const combo = (s2, isSrc, name) => s2.proposals.find((p) => !!p.isSource === isSrc && p.model === name && p.test === "dbt_utils.unique_combination_of_columns");
+ok(combo(SC, false, "stg_raw_stock") && combo(SC, false, "stg_raw_stock").args.combination_of_columns.join() === "cd_site,cd_article" && combo(SC, false, "stg_raw_stock").confidence === "medium", "a table joined on two columns together gets unique_combination_of_columns on them, marked probable");
+ok(SC.keysInfo.find((x) => x.id === "stg_raw_stock").why === "join" && !SC.keyless.includes("stg_raw_stock"), "that composite key is shown as found, from the join");
+const SC2 = TG.suggest(RC, { keys: new Map([["source:RAW.MESURE", ["id_capteur", "dt_mesure"]]]) });
+const cm = combo(SC2, true, "RAW.MESURE");
+ok(cm && cm.args.combination_of_columns.join() === "id_capteur,dt_mesure" && cm.confidence === "high" && SC2.proposals.filter((p) => p.isSource && p.model === "RAW.MESURE" && p.test === "not_null").map((p) => p.column).join() === "id_capteur,dt_mesure", "a key chosen on two columns gives unique_combination_of_columns and not_null on each column");
+ok(!SC2.sourcesKeyless.includes("RAW.MESURE") && SC2.keysInfo.find((x) => x.id === "source:RAW.MESURE").chosen, "a chosen composite key is no longer listed as missing");
+ok(!SC2.keyless.includes("stg_raw_mesure") && SC2.keysInfo.find((x) => x.id === "stg_raw_mesure").why === "inherited" && !combo(SC2, false, "stg_raw_mesure"), "a model that copies every column of that composite key keeps it, without testing it again");
+const SC3 = TG.suggest(RC, { keys: new Map([["source:RAW.SITE", ["lb_site"]]]) });
+ok(srcFind(SC3, "RAW.SITE", "lb_site", "unique") && !srcFind(SC3, "RAW.SITE", "cd_site", "unique"), "a detected key can be replaced by another column");
+const SC4 = TG.suggest(RC, { keys: new Map([["source:RAW.SITE", []]]) });
+ok(!SC4.proposals.some((p) => p.isSource && p.model === "RAW.SITE") && !SC4.sourcesKeyless.includes("RAW.SITE") && !SC4.proposals.some((p) => p.test === "relationships" && /SITE/.test(p.args.to)), "no key: nothing proposed on that table, it is not listed as missing, and nothing points to it");
+const BC = TG.build(RC, SC2.proposals.filter((p) => p.isSource && p.model === "RAW.MESURE").map((p) => Object.assign({}, p)));
+const bcy = Y.parse(BC.files.find((x) => x.path === "models/src.yml").text).sources[0].tables.find((x) => x.name === "MESURE");
+ok(bcy.data_tests && Object.keys(bcy.data_tests[0])[0] === "dbt_utils.unique_combination_of_columns" && bcy.columns.length === 2, "the composite key of a source goes at table level, the not_null under each column");
+
+// ---- the person does not want to test the source tables: the keys come back on the models
+const SNS = TG.suggest(RW, { sources: false });
+ok(!SNS.proposals.some((p) => p.isSource) && find(SNS, "stg_raw_site", "cd_site", "unique") && find(SNS, "stg_raw_equipement", "id_equipement", "unique") && find(SNS, "stg_raw_equipement", "cd_site", "relationships"), "without the sources, the keys and foreign keys are tested on the staging models that read them");
+ok(!SNS.keysInfo.some((x) => x.isSource), "without the sources, no source table is listed for its key");
+
 // ---- translations of the reasons
 I.setLang("fr");
-const missingFr = S.proposals.concat(S2.proposals, SW.proposals, SWk.proposals).map((p) => p.reason).filter((r) => !I.FR[r]);
+const missingFr = S.proposals.concat(S2.proposals, SW.proposals, SWk.proposals, SC.proposals, SC2.proposals, SC3.proposals).map((p) => p.reason).filter((r) => !I.FR[r]);
 ok(!missingFr.length, "every reason has a French translation" + (missingFr.length ? ": " + missingFr.join(" | ") : ""));
 const Bfr = TG.build(R, S.proposals.filter((p) => p.selected));
 ok(/# .*clé/.test(Bfr.files.find((x) => x.isNew).text), "the comments of the YAML follow the language");

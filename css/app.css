@@ -470,4 +470,10 @@ pre.tg-yaml span.fold{color:var(--muted);font-family:var(--font);font-size:12px;
 
 /* test generator: choosing the key of the models where none was found */
 .tg-keys{margin-top:18px}.tg-keys h3{margin-top:0}.tg-keys-list{max-height:420px}.tg-keys select{min-width:220px;max-width:100%}
-.panel.tg-keys table td:first-child{width:45%}.panel.tg-keys table td:last-child:not(:first-child){text-align:left;white-space:normal}.panel.tg-keys tr.lvlrow td{width:auto}
+.panel.tg-keys table td:last-child:not(:first-child){text-align:left;white-space:normal}.panel.tg-keys tr.lvlrow td{width:auto}
+.tg-keys h4{margin:18px 0 8px;font-size:14px}.tg-kfound{margin-top:14px}.tg-kfound>summary{padding:6px 0}
+.tg-kedit>summary{cursor:pointer;color:var(--tx-stg);font-weight:600}.tg-kedit[open]{min-width:280px}
+.tg-kcols{display:flex;flex-wrap:wrap;gap:4px 14px;max-height:220px;overflow:auto;padding:4px 0}.tg-kc{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.tg-kbtns{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0}
+.tg-cat-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.tg-cat-row .k{font-weight:400}.tg-cat .btn{height:30px;padding:0 10px;font-size:12.5px}
+.tg-nosrc{display:flex;align-items:center;gap:14px;flex-wrap:wrap;justify-content:space-between;margin:12px 0}
