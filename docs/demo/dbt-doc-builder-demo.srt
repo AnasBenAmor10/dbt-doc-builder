@@ -1,304 +1,348 @@
 1
-00:00:00,785 --> 00:00:04,251
+00:00:00,049 --> 00:00:03,515
 Hi! Let me show you dbt Documentation Builder.
 
 2
-00:00:04,301 --> 00:00:08,877
+00:00:03,565 --> 00:00:08,200
 You give it a dbt project, and it gives you back the full documentation:
 
 3
-00:00:08,877 --> 00:00:12,945
-lineage down to the column, impact analysis, version comparison,
+00:00:08,200 --> 00:00:12,126
+lineage down to the column, impact analysis, suggested tests,
 
 4
-00:00:12,945 --> 00:00:14,998
-and exports you can share.
+00:00:12,126 --> 00:00:15,487
+version comparison, and exports you can share.
 
 5
-00:00:16,409 --> 00:00:17,522
+00:00:16,898 --> 00:00:18,011
 On the start screen,
 
 6
-00:00:17,522 --> 00:00:21,706
+00:00:18,011 --> 00:00:22,195
 you choose between documenting a project and comparing two versions.
 
 7
-00:00:21,756 --> 00:00:24,348
+00:00:22,245 --> 00:00:24,837
 Everything runs right here in your browser.
 
 8
-00:00:24,348 --> 00:00:28,726
+00:00:24,837 --> 00:00:29,215
 Your files never leave your computer, and no AI service is called.
 
 9
-00:00:29,231 --> 00:00:33,761
+00:00:29,722 --> 00:00:34,252
 Let's document a project. You can drop a folder or a zip file,
 
 10
-00:00:33,761 --> 00:00:37,010
+00:00:34,252 --> 00:00:37,501
 as long as it contains dbt_project.yml.
 
 11
-00:00:37,060 --> 00:00:40,774
+00:00:37,551 --> 00:00:41,265
 Here, I'm using a sample shop project with twelve models.
 
 12
-00:00:41,275 --> 00:00:46,323
+00:00:41,767 --> 00:00:46,815
 The overview gives you the key figures: models, source tables, columns, tests,
 
 13
-00:00:46,323 --> 00:00:48,018
+00:00:46,815 --> 00:00:48,510
 seeds and snapshots.
 
 14
-00:00:48,068 --> 00:00:51,729
+00:00:48,560 --> 00:00:52,222
 Below, you see the models by layer and by materialization,
 
 15
-00:00:51,729 --> 00:00:55,791
+00:00:52,222 --> 00:00:56,283
 the documentation coverage, and the most impactful models.
 
 16
-00:00:55,841 --> 00:00:59,378
+00:00:56,333 --> 00:00:59,870
 It also flags source tables that are declared but never used,
 
 17
-00:00:59,378 --> 00:01:02,218
+00:00:59,870 --> 00:01:02,710
 and lists anything it could not fully understand,
 
 18
-00:01:02,218 --> 00:01:05,053
+00:01:02,710 --> 00:01:05,545
 so you know exactly where to double-check.
 
 19
-00:01:07,052 --> 00:01:11,068
+00:01:07,593 --> 00:01:11,609
 The Sources page lists every source table the project reads.
 
 20
-00:01:11,118 --> 00:01:15,144
+00:01:11,659 --> 00:01:15,685
 For each one, you see if it's declared in YAML, which models use it,
 
 21
-00:01:15,144 --> 00:01:17,675
+00:01:15,685 --> 00:01:18,216
 and exactly which columns they read.
 
 22
-00:01:19,648 --> 00:01:24,442
+00:01:20,251 --> 00:01:25,045
 In Models & columns, pick any model to see its path, its materialization,
 
 23
-00:01:24,442 --> 00:01:26,615
+00:01:25,045 --> 00:01:27,218
 its inputs and its outputs.
 
 24
-00:01:26,665 --> 00:01:31,295
+00:01:27,268 --> 00:01:31,898
 Every column comes with its type, its expression, and its transformation:
 
 25
-00:01:31,295 --> 00:01:34,676
+00:01:31,898 --> 00:01:35,279
 direct, rename, aggregation, window, and so on.
 
 26
-00:01:34,726 --> 00:01:37,924
+00:01:35,329 --> 00:01:38,527
 You also get the join conditions, and the SQL code,
 
 27
-00:01:37,924 --> 00:01:41,021
+00:01:38,527 --> 00:01:41,623
 with syntax highlighting and a copy button.
 
 28
-00:01:43,002 --> 00:01:45,146
+00:01:43,668 --> 00:01:45,812
 Model lineage draws the whole graph,
 
 29
-00:01:45,146 --> 00:01:48,108
+00:01:45,812 --> 00:01:48,774
 from the source tables to the final models.
 
 30
-00:01:48,158 --> 00:01:52,169
+00:01:48,824 --> 00:01:52,836
 Click a model to highlight everything upstream and downstream of it.
 
 31
-00:01:52,219 --> 00:01:56,153
+00:01:52,886 --> 00:01:56,819
 Or focus on a single model, to keep only its neighbours.
 
 32
-00:01:58,131 --> 00:02:00,607
+00:01:58,817 --> 00:02:01,293
 Column lineage is the heart of the tool.
 
 33
-00:02:00,657 --> 00:02:02,711
+00:02:01,343 --> 00:02:03,397
 Choose a final model and a column,
 
 34
-00:02:02,711 --> 00:02:06,095
+00:02:03,397 --> 00:02:06,781
 and you follow it back through every intermediate model,
 
 35
-00:02:06,095 --> 00:02:08,791
+00:02:06,781 --> 00:02:09,477
 all the way to the raw source columns.
 
 36
-00:02:08,841 --> 00:02:13,330
+00:02:09,527 --> 00:02:14,016
 Below the graph, it explains in plain English where the column comes from,
 
 37
-00:02:13,330 --> 00:02:16,642
+00:02:14,016 --> 00:02:17,328
 step by step, with the code of each calculation.
 
 38
-00:02:16,692 --> 00:02:19,950
+00:02:17,378 --> 00:02:20,635
 The Data types view shows the type at every step.
 
 39
-00:02:19,950 --> 00:02:24,138
+00:02:20,635 --> 00:02:24,824
 And if a column reads something that no longer exists upstream,
 
 40
-00:02:24,138 --> 00:02:27,862
+00:02:24,824 --> 00:02:28,548
 it is flagged as broken lineage, before dbt fails.
 
 41
-00:02:29,844 --> 00:02:34,098
+00:02:30,556 --> 00:02:34,810
 Sources → final models gives you the same answer as one big table:
 
 42
-00:02:34,098 --> 00:02:39,332
+00:02:34,810 --> 00:02:40,044
 for each final column, the raw source columns behind it, and the full path.
 
 43
-00:02:39,382 --> 00:02:42,891
+00:02:40,094 --> 00:02:43,603
 You can filter it, search it, and download it as CSV.
 
 44
-00:02:44,862 --> 00:02:48,591
+00:02:45,592 --> 00:02:49,321
 Relationships lists the join conditions found in the SQL,
 
 45
-00:02:48,591 --> 00:02:53,112
+00:02:49,321 --> 00:02:53,842
 next to your relationships tests, and the full dependency list.
 
 46
-00:02:53,620 --> 00:02:58,775
+00:02:54,351 --> 00:02:59,506
 From any page, press / to search the whole project: models, source tables,
 
 47
-00:02:58,775 --> 00:03:02,728
+00:02:59,506 --> 00:03:03,459
 columns, tags, descriptions, and even the SQL code.
 
 48
-00:03:02,778 --> 00:03:05,005
+00:03:03,509 --> 00:03:05,736
 A preview shows how a column is built,
 
 49
-00:03:05,005 --> 00:03:08,100
+00:03:05,736 --> 00:03:08,831
 and Open takes you straight to the right page.
 
 50
-00:03:10,109 --> 00:03:15,363
+00:03:10,877 --> 00:03:16,131
 Impact analysis answers a simple question: if this changes, what is affected?
 
 51
-00:03:15,413 --> 00:03:18,699
+00:03:16,181 --> 00:03:19,467
 Pick a source table, a model, or just one column.
 
 52
-00:03:18,749 --> 00:03:23,282
+00:03:19,517 --> 00:03:24,050
 You get every model downstream, grouped by level, the final models reached,
 
 53
-00:03:23,282 --> 00:03:26,099
+00:03:24,050 --> 00:03:26,867
 the columns affected, and any exposures.
 
 54
-00:03:28,074 --> 00:03:32,941
-Now, let's compare two versions. I load the previous version of the project.
+00:03:28,887 --> 00:03:33,169
+The test generator looks for the models and columns that have no tests,
 
 55
-00:03:32,991 --> 00:03:36,774
-You see which models and columns were added, removed or changed,
+00:03:33,169 --> 00:03:37,007
+and proposes only the ones that can catch a real problem.
 
 56
-00:03:36,774 --> 00:03:38,961
-which lineages moved, what may break,
+00:03:37,057 --> 00:03:41,154
+Unique and not null on the keys, relationships between models,
 
 57
-00:03:38,961 --> 00:03:42,435
-and which models downstream should be checked again.
+00:03:41,154 --> 00:03:44,919
+and accepted values when a CASE only expects some values.
 
 58
-00:03:42,485 --> 00:03:46,361
-The comparison can be downloaded as Markdown or CSV.
+00:03:44,919 --> 00:03:47,500
+Each test says why it's proposed.
 
 59
-00:03:48,342 --> 00:03:52,588
-The Export page gives you the documentation in several formats.
+00:03:47,550 --> 00:03:51,132
+You tick the kinds of tests you want, grouped by family,
 
 60
-00:03:52,638 --> 00:03:57,845
-An interactive HTML file to share, Markdown, a standalone HTML report,
+00:03:51,132 --> 00:03:55,945
+including a dbt contract that checks the column types at every build.
 
 61
-00:03:57,845 --> 00:04:01,639
-a coloured Excel workbook with one sheet per table,
+00:03:55,995 --> 00:04:00,324
+Then you download the YAML: a new file for the models that don't have one,
 
 62
-00:04:01,639 --> 00:04:05,164
-and a full JSON file for your own scripts.
+00:04:00,324 --> 00:04:03,072
+and the new lines added to your existing files,
 
 63
-00:04:06,740 --> 00:04:12,055
-The interactive HTML is one single file, with everything inside: the graphs,
+00:04:03,072 --> 00:04:05,870
+without touching the tests already there.
 
 64
-00:04:12,055 --> 00:04:15,252
-the lineage, impact analysis and search.
+00:04:07,908 --> 00:04:12,775
+Now, let's compare two versions. I load the previous version of the project.
 
 65
-00:04:15,302 --> 00:04:19,075
-Your colleague just double-clicks it. There's nothing to install.
+00:04:12,825 --> 00:04:16,596
+You see which models and columns were added, removed or changed,
 
 66
-00:04:19,713 --> 00:04:24,109
-For even more precise results, keep the target folder in your project.
+00:04:16,596 --> 00:04:18,777
+which lineages moved, what may break,
 
 67
-00:04:24,159 --> 00:04:29,300
-With the manifest and the catalog, you also get the dbt version and adapter,
+00:04:18,777 --> 00:04:22,241
+and which models downstream should be checked again.
 
 68
-00:04:29,300 --> 00:04:34,841
-the real column types, and the code compiled by dbt, next to the source SQL.
+00:04:22,291 --> 00:04:26,168
+The comparison can be downloaded as Markdown or CSV.
 
 69
-00:04:37,305 --> 00:04:41,792
-Back on the start screen, your recent projects are remembered in this browser,
+00:04:28,162 --> 00:04:32,408
+The Export page gives you the documentation in several formats.
 
 70
-00:04:41,792 --> 00:04:44,493
-so you can reopen one in a single click.
+00:04:32,458 --> 00:04:37,665
+An interactive HTML file to share, Markdown, a standalone HTML report,
 
 71
-00:04:44,994 --> 00:04:48,279
-The whole interface is available in English and in French,
+00:04:37,665 --> 00:04:41,459
+a coloured Excel workbook with one sheet per table,
 
 72
-00:04:48,279 --> 00:04:51,341
-and the exports follow the language you choose.
+00:04:41,459 --> 00:04:44,984
+and a full JSON file for your own scripts.
 
 73
-00:04:51,391 --> 00:04:53,359
-And of course, there's a dark mode.
+00:04:46,591 --> 00:04:51,906
+The interactive HTML is one single file, with everything inside: the graphs,
 
 74
-00:04:56,745 --> 00:04:59,647
-That's dbt Documentation Builder: fast,
+00:04:51,906 --> 00:04:55,103
+the lineage, impact analysis and search.
 
 75
-00:04:59,647 --> 00:05:03,320
-private documentation for your dbt projects.
+00:04:55,153 --> 00:04:58,926
+Your colleague just double-clicks it. There's nothing to install.
 
 76
-00:05:03,370 --> 00:05:06,998
+00:04:59,640 --> 00:05:04,036
+For even more precise results, keep the target folder in your project.
+
+77
+00:05:04,086 --> 00:05:09,219
+With the manifest and the catalog, you also get the dbt version and adapter,
+
+78
+00:05:09,219 --> 00:05:14,752
+the real column types, and the code compiled by dbt, next to the source SQL.
+
+79
+00:05:17,268 --> 00:05:19,838
+Back on the start screen, once you turn it on,
+
+80
+00:05:19,838 --> 00:05:22,744
+your recent projects are remembered in this browser,
+
+81
+00:05:22,744 --> 00:05:25,379
+so you can reopen one in a single click.
+
+82
+00:05:25,881 --> 00:05:29,166
+The whole interface is available in English and in French,
+
+83
+00:05:29,166 --> 00:05:32,229
+and the exports follow the language you choose.
+
+84
+00:05:32,279 --> 00:05:34,246
+And of course, there's a dark mode.
+
+85
+00:05:37,666 --> 00:05:40,568
+That's dbt Documentation Builder: fast,
+
+86
+00:05:40,568 --> 00:05:44,241
+private documentation for your dbt projects.
+
+87
+00:05:44,291 --> 00:05:47,919
 Try it at dbt-doc-builder.vercel.app
 

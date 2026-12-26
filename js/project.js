@@ -81,6 +81,12 @@
     const projFile = files.find((f) => f.path === "dbt_project.yml");
     if (projFile) projectCfg = yaml.parse(projFile.text) || {};
     const projectName = projectCfg.name || (rootDir ? basename(rootDir) : "dbt_project");
+    /* ---- packages installed by the project (packages.yml / dependencies.yml): the test generator needs to know about dbt_utils */
+    const packages = [];
+    files.filter((f) => /^(packages|dependencies)\.ya?ml$/.test(f.path)).forEach((f) => {
+      const y = yaml.parse(f.text) || {};
+      (Array.isArray(y.packages) ? y.packages : []).forEach((p) => { const n = p && (p.package || p.git || p.local || p.name); if (n) packages.push(String(n)); });
+    });
 
     /* ---- {% docs name %} ... {% enddocs %} blocks (.md files): descriptions written as {{ doc("name") }} point to them */
     const docBlocks = new Map();
@@ -138,9 +144,13 @@
     const ymlModels = {}, ymlSeeds = {}, ymlSnaps = {};
     const sources = new Map();
     const exposures = [];
+    const ymlTexts = new Map(), testKeys = { tests: 0, data_tests: 0 };
     files.filter((f) => /\.ya?ml$/.test(f.path) && !/(^|\/)(dbt_project|packages|profiles|selectors|dependencies)\.ya?ml$/.test(f.path)).forEach((f) => {
       const y = yaml.parse(f.text);
       if (!y || typeof y !== "object") { warnings.push(`YAML not readable: ${f.path}`); return; }
+      if (Array.isArray(y.models) || Array.isArray(y.seeds) || Array.isArray(y.snapshots)) ymlTexts.set(f.path, f.text); // kept for the test generator, which adds lines to these files
+      if (/^\s*-?\s*data_tests\s*:/m.test(f.text)) testKeys.data_tests++;
+      if (/^\s*-?\s*tests\s*:/m.test(f.text)) testKeys.tests++;
       const colsOf = (cols) => (Array.isArray(cols) ? cols : []).filter((c) => c && c.name).map((c) => ({
         name: yamlColName(c), description: resolveDocs(c.description), dataType: c.data_type || c.dataType || "",
         tests: normalizeTests(c.tests || c.data_tests), meta: c.meta || {},
@@ -325,14 +335,16 @@
         c.tests = y ? y.tests : [];
         if (c.dataType) c.typeOrigin = "sql cast";
         if (y && y.dataType && !c.dataType) { c.dataType = y.dataType; c.typeOrigin = "declared (YAML / manifest)"; }
+        if (y && y.dataType) c.declaredType = y.dataType;
         c.documented = !!(y && y.description);
-        if (!c.dataType && mf) { const cc = catTypes(n).get(c.name); if (cc) { c.dataType = cc; c.typeOrigin = "catalog"; } }
+        if (mf) { const cc = catTypes(n).get(c.name); if (cc) { c.catalogType = cc; if (!c.dataType) { c.dataType = cc; c.typeOrigin = "catalog"; } } } // the warehouse type is kept apart: the test generator writes it in contracts
         ycols.delete(c.name);
       });
       ycols.forEach((y) => {
         const viaStar = n.starBases && n.starBases.length ? n.starBases.map((b) => ({ rel: b, col: y.name, ambiguous: n.starBases.length > 1 || undefined })) : [];
-        const col = { name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" };
+        const col = { name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, declaredType: y.dataType || undefined, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" };
         n.columns.push(col);
+        if (mf) { const cc = catTypes(n).get(col.name); if (cc) { col.catalogType = cc; if (!col.dataType) { col.dataType = cc; col.typeOrigin = "catalog"; } } }
         viaStar.forEach((d) => note(d.rel, d.col));
         if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error) && !openLoops(n).length) { col.notProduced = true; n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`); }
       });
@@ -445,7 +457,7 @@
       tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
       tags: n.tagList, uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
       columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, feedsSources: n.feedsSources, isFinal: n.isFinal, depth: n.depth,
-      sql: n.sql, compiledSql: n.compiledSql || "", warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0,
+      sql: n.sql, compiledSql: n.compiledSql || "", warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0, ymlFile: (n.yml && n.yml.file) || "", contract: !!(n.configAll.contract && n.configAll.contract.enforced),
       transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
     })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
     const modelMap = new Map(models.map((m) => [m.name, m]));
@@ -487,8 +499,9 @@
     };
 
     if (unresolvedDocs.size) warnings.push(`${unresolvedDocs.size} {{ doc() }} block(s) are used in descriptions but no {% docs %} block with that name was found in the .md files: ${[...unresolvedDocs].slice(0, 5).join(", ")}${unresolvedDocs.size > 5 ? ", …" : ""}.`);
-    const result = { precision: mstat, project: { name: projectName, root: rootDir, dbtVersion: mstat.version || projectCfg["require-dbt-version"] || "", dbtRequire: [].concat(projectCfg["require-dbt-version"] || []).join(", "), adapter: mstat.adapter || "", profile: projectCfg.profile || "" }, models, modelMap, sources: sourceList, sourceMap, edges, relationships, exposures, stats, warnings };
+    const result = { precision: mstat, project: { name: projectName, root: rootDir, dbtVersion: mstat.version || projectCfg["require-dbt-version"] || "", dbtRequire: [].concat(projectCfg["require-dbt-version"] || []).join(", "), adapter: mstat.adapter || "", profile: projectCfg.profile || "", packages, testKey: testKeys.data_tests ? "data_tests" : testKeys.tests ? "tests" : "" }, models, modelMap, sources: sourceList, sourceMap, edges, relationships, exposures, stats, warnings };
     result.trace = (model, col) => traceColumn(result, model, col);
+    Object.defineProperty(result, "ymlTexts", { value: ymlTexts, enumerable: false }); // not exported nor kept in the browser: only used to add generated tests to these files
     return result;
   }
 

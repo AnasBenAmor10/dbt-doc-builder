@@ -294,7 +294,7 @@ table{border-collapse:collapse;width:100%;margin:10px 0 24px;font-size:12.5px}th
     const inline = (code) => String(code).replace(/<\/script/gi, "<\\/script");
     const lang = I.lang(); // the shared page opens in the language it was exported in, unless its reader already chose one
     return `<!doctype html>\n<html lang="${lang}" data-theme="light"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">\n<script>window.DbtDocLang=${JSON.stringify(lang)};try{var t=localStorage.getItem("dbtdoc-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light");document.documentElement.dataset.theme=t}catch(e){}</script>\n<title>${esc(tr("dbt documentation: {name}", { name: result.project.name }))}</title>\n<style>${A.css}</style></head>\n<body>${A.body}\n<script id="dbt-data" type="application/json">${data}</script>\n` +
-      ["i18n", "project", "diff", "search", "sqlhl", "exporters", "graph"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
+      ["i18n", "project", "diff", "search", "sqlhl", "exporters", "graph", "testgen"].map((k) => `<script>${inline(A.scripts[k])}</script>`).join("\n") +
       `\n<script>window.DbtDocData = JSON.parse(document.getElementById("dbt-data").textContent);</script>\n<script>${inline(A.scripts.app)}</script></body></html>`;
   }
 

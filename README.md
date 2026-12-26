@@ -10,14 +10,15 @@ Give it a dbt project folder, get the documentation:
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
 - **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
 - **Compare two versions** of a project (what changed, what may break)
+- **Test generator**: finds the models and columns without tests and proposes the useful dbt tests for them, each with its reason, with the kinds of tests to tick (keys, foreign keys, accepted values, dbt contract, type tests), as YAML to download
 - **Exports**: coloured Excel workbook, Markdown, standalone HTML report, interactive HTML to share, JSON
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
 
 ## Demo
-A 5-minute video (English, with voice-over and subtitles) on the sample project: loading a project, overview, sources, models and their SQL, model and column lineage, search, impact analysis, comparing two versions, exports, the shared interactive HTML, the `target/` artifacts, recent projects, English / French and dark mode.
+A 6-minute video (English, with voice-over and subtitles) on the sample project: loading a project, overview, sources, models and their SQL, model and column lineage, search, impact analysis, the test generator, comparing two versions, exports, the shared interactive HTML, the `target/` artifacts, recent projects, English / French and dark mode.
 
-[![Watch the demo (MP4, 5 min)](docs/demo/dbt-doc-builder-demo.jpg)](docs/demo/dbt-doc-builder-demo.mp4)
+[![Watch the demo (MP4, 6 min)](docs/demo/dbt-doc-builder-demo.jpg)](docs/demo/dbt-doc-builder-demo.mp4)
 
 [Watch the video (MP4)](docs/demo/dbt-doc-builder-demo.mp4) · [subtitles (SRT)](docs/demo/dbt-doc-builder-demo.srt)
 
@@ -63,7 +64,28 @@ If a column reads a column that no longer exists in its input (renamed or remove
 
 ![Impact analysis](docs/screenshots/07-impact-analysis.png)
 
-### 8. Compare two versions
+### 8. Test generator
+The *Test generator* tab (and a box on the Overview when tests are missing) counts the models and columns that have no test. **Generate tests** then proposes only tests that can catch a real problem, each with the reason it was proposed:
+- `unique` + `not_null` on probable keys: the incremental `unique_key`, a `generate_surrogate_key` column, the key of the only table the model reads (already tested unique), a column named after the model (`orders` → `order_id`, marked *probable*), or the column a `GROUP BY` groups on (`dbt_utils.unique_combination_of_columns` when it groups on several);
+- `relationships` when a column has the name of another model's key (the models it reads come first), but not on a plain copy of a column already checked against the same model;
+- `accepted_values` on a column when a `CASE` further down only knows some of its values (`case when status = 'placed' ...`): a new value would fall through the `CASE`. With an `ELSE`, the test is proposed but not chosen.
+
+Nothing is proposed on descriptive columns, on what the SQL already guarantees (the output of a `CASE`, `COALESCE(x, 0)`, a `COUNT`) or on what an existing test already covers. Ephemeral models are left out (dbt cannot test them).
+
+**Kinds of tests**: tick the kinds you want to generate; only those are listed and written in the YAML. The recommended ones are ticked at first, with *Recommended*, *Choose all* and *Choose none* buttons. Each test can still be ticked or unticked on its own.
+- `unique`, `not_null`, `unique_combination_of_columns` (dbt_utils), `relationships`, `accepted_values`: as above.
+- *dbt contract* (recommended): `data_type` on every column of the final models and `contract: enforced: true`. dbt checks all the types when it builds the model and stops the build if one changes. It needs the real types (`target/catalog.json` or `data_type` already in the YAML) and the same columns in the YAML and the SQL; the page says which models cannot have one and why.
+- *Type tests* (not ticked at first): one `dbt_expectations.expect_column_values_to_be_of_type` per column of the final models, a failed test instead of a stopped build, one query per column. They can be ticked together with the contract. Not chosen when the project does not install `dbt_expectations`.
+
+Tick or untick each test, then download:
+- a new `models/_generated_tests.yml` for the models that have no YAML entry yet;
+- for the models already described in a YAML file, that same file with the new lines added (dbt refuses two entries for the same model). The lines already there are kept as they are, comments included; the page shows only the added lines, highlighted. Several files come as one `.zip`. If a file has a layout the page does not rewrite safely, the lines are shown to paste by hand.
+
+The YAML uses the key your project uses (`tests` or `data_tests`, else the one of your dbt version) and puts the test arguments under `arguments:` from dbt 1.10. Nothing is sent anywhere: it all runs in the browser.
+
+![Test generator](docs/screenshots/12-test-generator.png)
+
+### 9. Compare two versions
 Choose a previous and a new version of the project (folder or `.zip`).
 
 ![Compare start](docs/screenshots/09-compare-start.png)
@@ -72,7 +94,7 @@ The result lists added / removed / changed models, columns added or removed, cha
 
 ![Compare result](docs/screenshots/10-compare-result.png)
 
-### 9. Export
+### 10. Export
 The Export tab is organised in three blocks:
 - **Documentation to read or share**: interactive HTML, Markdown, HTML report.
 - **Excel workbook** (example: [`docs/example_shop_analytics.xlsx`](docs/example_shop_analytics.xlsx)): one `.xlsx` file with 7 sheets: *Summary* (key figures, clickable list of sheets, colour legend), *Models*, *Columns*, *Sources*, *Relationships*, *Lineage (final models)* and *Lineage (all models)*. Coloured headers, rows banded per model, colours by layer / materialization / transformation kind / freshness status, frozen header row and filters on every column.
@@ -80,7 +102,7 @@ The Export tab is organised in three blocks:
 
 ![Export](docs/screenshots/08-export.png)
 
-### 10. Search
+### 11. Search
 The field at the top of every page (shortcut `/` or Ctrl+K) searches the whole project at once: **models, source tables, columns, tags, descriptions and the SQL code**. Results are grouped by type with the matching text highlighted. Use the arrow keys to move, a preview on the right shows where it is and how a column is built (or the lines of code around a match), and **Open** goes to the right page: the model sheet, the column lineage or the list filtered by tag.
 
 - **Exact** (default) looks for what you typed, ignoring case and accents. **Tolerant** also accepts missing letters (`anomgaz` finds `anomalie_gaz`).
@@ -88,7 +110,7 @@ The field at the top of every page (shortcut `/` or Ctrl+K) searches the whole p
 
 ![Search](docs/screenshots/11-search.png)
 
-### 11. Language (English / French)
+### 12. Language (English / French)
 The **EN / FR** buttons at the top right switch the whole interface between English (default) and French. The choice is remembered in the browser for the next visit. Everything runs locally: no text is sent to a translation service.
 
 The exports follow the chosen language: Markdown, HTML report, Excel workbook (sheet names, titles, column names), CSV files and the comparison report. CSV and Excel column names stay in `snake_case` (in French without accents, for example `table_source`) so scripts can still read them. A few things stay as they are on purpose:
@@ -133,9 +155,9 @@ Good to know:
 
 ## Files
 - `index.html`, `css/app.css`, `js/app.js` (interface), `js/graph.js` (SVG graph), `js/i18n.js` (English / French texts), `js/search.js` (search), `js/sqlhl.js` (SQL colouring), `js/unzip.js` (reads .zip files), `js/recent.js` (recent projects)
-- `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/exporters.js`
+- `js/yaml.js`, `js/sql.js`, `js/lineage.js`, `js/manifest.js`, `js/project.js` (analysis engine), `js/diff.js` (comparison), `js/testgen.js` (test generator), `js/exporters.js`
 - `sample_project/` sample dbt project used by the tests
-- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js`, `tests/recent.js`, `tests/sqlhl.js` (run each with `node tests/<file>.js`)
+- `tests/run.js`, `tests/edge.js`, `tests/manifest.js`, `tests/features.js`, `tests/tags.js`, `tests/csv.js`, `tests/review.js`, `tests/search.js`, `tests/unzip.js`, `tests/codediff.js`, `tests/i18n.js`, `tests/recent.js`, `tests/sqlhl.js`, `tests/testgen.js` (run each with `node tests/<file>.js`)
 - `docs/screenshots/` the images used in this README, `docs/demo/` the demo video
 - `og-image.png` the picture shown when the link is shared (LinkedIn, Teams, Slack)
 - `js/assets.js` (generated, needed for sharing: run `node tools/build-assets.js` after you change any interface file)
