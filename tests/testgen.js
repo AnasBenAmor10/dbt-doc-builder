@@ -1,0 +1,100 @@
+// Test generator: proposals, the YAML it writes and how it adds lines to existing files. Run: node tests/testgen.js
+const fs = require("fs"), path = require("path");
+["i18n", "yaml", "sql", "lineage", "manifest", "project", "testgen"].forEach((m) => require(`../js/${m}.js`));
+const { project: P, testgen: TG, yaml: Y, i18n: I } = globalThis.DbtDoc;
+let fail = 0;
+const ok = (c, m) => { if (!c) { fail++; console.log("FAIL:", m); } else console.log("ok  :", m); };
+const f = (o) => Object.entries(o).map(([p, text]) => ({ path: p, text }));
+const find = (s, model, col, test) => s.proposals.find((p) => p.model === model && (p.column || null) === (col || null) && p.test === test);
+
+// ---- sample project
+function readAll(dir, base) { const out = []; (function w(d) { fs.readdirSync(d, { withFileTypes: true }).forEach((e) => { const full = path.join(d, e.name); if (e.isDirectory()) w(full); else out.push({ path: path.relative(base, full).replace(/\\/g, "/"), text: fs.readFileSync(full, "utf8") }); }); })(dir); return out; }
+const root = path.join(__dirname, "..", "sample_project");
+const R = P.analyze(readAll(root, path.dirname(root)));
+const S = TG.suggest(R);
+ok(S.proposals.length > 0, `proposals on the sample project: ${S.proposals.length}`);
+ok(S.skipped.map((x) => x.model).sort().join() === "int_customer_orders,int_order_totals", "ephemeral models are left out: " + S.skipped.map((x) => x.model));
+ok(!S.proposals.some((p) => p.model.startsWith("int_")), "no test proposed on an ephemeral model");
+ok(find(S, "fct_orders", "order_key", "unique") && find(S, "fct_orders", "order_key", "not_null"), "surrogate key gets unique + not_null");
+ok(!find(S, "fct_orders", "order_id", "unique") && !find(S, "stg_orders", "order_id", "not_null"), "existing tests are not proposed again");
+ok(find(S, "stg_products", "product_id", "unique") && find(S, "stg_products", "product_id", "unique").confidence === "medium", "key named after the model, marked probable");
+const rel = find(S, "stg_payments", "order_id", "relationships");
+ok(rel && rel.args.to === "ref('stg_orders')" && rel.args.field === "order_id", "foreign key to the key of another model");
+ok(!find(S, "stg_orders", "customer_id", "relationships"), "an existing relationships test is kept as it is");
+const av = find(S, "dim_customers", "customer_segment", "accepted_values");
+ok(av && av.args.values.join() === "loyal,standard", "CASE with fixed values gives accepted_values: " + (av && av.args.values));
+ok(find(S, "rpt_customer_activity", "activity_type", "accepted_values"), "UNION of constants gives accepted_values");
+ok(find(S, "rpt_revenue_monthly", null, "dbt_utils.unique_combination_of_columns") && find(S, "rpt_revenue_monthly", null, "dbt_utils.unique_combination_of_columns").args.combination_of_columns.join() === "revenue_month,country_name,customer_segment", "GROUP BY on several columns gives unique_combination_of_columns");
+ok(find(S, "rpt_revenue_monthly", "orders", "dbt_utils.accepted_range"), "count() gives a range starting at 0");
+ok(S.hasUtils, "dbt_utils is seen as available (the project calls dbt_utils.)");
+
+const B = TG.build(R, S.proposals.filter((p) => p.selected));
+const nf = B.files.find((x) => x.isNew), marts = B.files.find((x) => x.path === "models/marts/_marts.yml"), stg = B.files.find((x) => x.path === "models/staging/_staging.yml");
+ok(nf && marts && stg && !B.snippets.length, "one new file + the two existing YAML files, nothing to paste by hand: " + B.files.map((x) => x.path));
+ok(B.key === "tests", "the project writes tests: so the generated YAML does too");
+const nfy = Y.parse(nf.text);
+ok(nfy && nfy.version === 2 && nfy.models.every((m) => !R.modelMap.get(m.name).ymlFile), "the new file only holds models without a YAML entry");
+const orig = fs.readFileSync(path.join(root, "models/marts/_marts.yml"), "utf8");
+ok(marts.text.startsWith(orig.replace(/\s+$/, "").split("\n").slice(0, 9).join("\n")), "the existing lines stay at their place");
+ok(orig.split("\n").filter(Boolean).every((l) => marts.text.split("\n").includes(l)), "every line of the existing file is still there");
+const my = Y.parse(marts.text), fo = my.models.find((m) => m.name === "fct_orders");
+ok(JSON.stringify(fo.columns.find((c) => c.name === "order_id").tests) === JSON.stringify(["unique", "not_null"]) && fo.columns.find((c) => c.name === "order_key").tests.join() === "unique,not_null", "old tests kept, new column added with its tests");
+ok(Y.parse(stg.text).models.find((m) => m.name === "stg_payments").columns.find((c) => c.name === "order_id").tests[0].relationships.to === "ref('stg_orders')", "a column is added to a model that already lists other columns");
+
+// ---- merge into flow lists, data_tests key, new columns: key
+const files2 = {
+  "dbt_project.yml": "name: p\nrequire-dbt-version: '>=1.8.0'\n",
+  "packages.yml": "packages:\n  - package: dbt-labs/dbt_utils\n    version: 1.3.0\n",
+  "models/schema.yml": "version: 2\n\nmodels:\n  # the orders\n  - name: stg_orders\n    description: Orders\n    columns:\n      - name: order_id\n        data_tests: [unique]   # only one\n      - name: status\n  - name: \"stg_customers\"\n    description: no columns listed\n",
+  "models/stg_orders.sql": "select id as order_id, customer_id, case when s = 1 then 'open' when s = 2 then 'closed' end as status, count(*) over () as n from {{ source('s','o') }}",
+  "models/stg_customers.sql": "select id as customer_id, name from {{ source('s','c') }}",
+  "models/fct_x.sql": "{{ config(materialized='incremental', unique_key='x_id') }} select x_id, coalesce(amount, 0) as amount, row_number() over (order by x_id) as rn from {{ ref('stg_orders') }}",
+};
+const R2 = P.analyze(f(files2)), S2 = TG.suggest(R2);
+ok(find(S2, "stg_orders", "order_id", "not_null") && !find(S2, "stg_orders", "order_id", "unique"), "a key tested unique gets the missing not_null only");
+ok(find(S2, "stg_orders", "status", "accepted_values"), "CASE without ELSE still gives the values");
+ok(find(S2, "stg_orders", "customer_id", "relationships") && find(S2, "stg_orders", "customer_id", "relationships").args.to === "ref('stg_customers')", "foreign key found by name");
+ok(find(S2, "fct_x", "x_id", "unique") && /unique_key/.test(find(S2, "fct_x", "x_id", "unique").reason), "incremental unique_key is a key");
+ok(find(S2, "fct_x", "amount", "not_null"), "COALESCE with a default gives not_null");
+ok(find(S2, "fct_x", "rn", "dbt_utils.accepted_range") && find(S2, "fct_x", "rn", "dbt_utils.accepted_range").args.min_value === 1 && find(S2, "fct_x", "rn", "dbt_utils.accepted_range").selected, "row_number gives a range from 1, chosen because dbt_utils is in packages.yml");
+const B2 = TG.build(R2, S2.proposals);
+ok(B2.key === "data_tests", "the project uses data_tests: the generated YAML does too");
+const sch = B2.files.find((x) => x.path === "models/schema.yml");
+ok(sch && !B2.snippets.length, "schema.yml rewritten without falling back to hand pasting");
+const sy = Y.parse(sch.text);
+ok(sy.models.find((m) => m.name === "stg_orders").columns.find((c) => c.name === "order_id").data_tests.join() === "unique,not_null", "flow list [unique] becomes a list with the old test first");
+ok(sch.text.includes("# the orders") && /data_tests:  # only one/.test(sch.text) && sch.lines.some((l) => l.del && /# only one/.test(l.s)), "comments kept, also the one after the rewritten flow line, which is shown as replaced");
+ok(sy.models.find((m) => m.name === "stg_customers").columns.find((c) => c.name === "customer_id").data_tests.join() === "unique,not_null", "a model with no columns: gets a columns: block");
+ok(B2.files.find((x) => x.isNew) && Y.parse(B2.files.find((x) => x.isNew).text).models.map((m) => m.name).join() === "fct_x", "a model without YAML goes in the new file");
+
+// ---- dbt 1.10+ puts the arguments of a test under arguments:
+ok(!B2.nested && /\n {14}to: ref\('stg_customers'\)/.test(B2.files.find((x) => x.path === "models/schema.yml").text), "dbt 1.8: arguments stay at the top level of the test");
+const R5 = P.analyze(f(Object.assign({}, files2, { "dbt_project.yml": "name: p\nrequire-dbt-version: ['>=1.10.0', '<3.0.0']\n" }))), B5 = TG.build(R5, TG.suggest(R5).proposals);
+const y5 = Y.parse(B5.files.find((x) => x.path === "models/schema.yml").text).models.find((m) => m.name === "stg_orders").columns.find((c) => c.name === "customer_id");
+ok(B5.nested && y5.data_tests[0].relationships.arguments.to === "ref('stg_customers')", "dbt 1.10+: arguments are nested under arguments:");
+
+// ---- layout it does not rewrite -> paste by hand; project opened from a saved copy -> paste by hand
+const files3 = Object.assign({}, files2, { "models/schema.yml": "version: 2\nmodels: [{name: stg_orders, columns: [{name: order_id}]}]\n" });
+const R3 = P.analyze(f(files3)), B3 = TG.build(R3, TG.suggest(R3).proposals);
+ok(B3.snippets.some((x) => x.model === "stg_orders" && x.why === "layout") && !B3.files.some((x) => x.path === "models/schema.yml"), "flow-style models: list is left alone, the lines are given to paste");
+const R4 = P.rehydrate(JSON.parse(JSON.stringify(P.serialize(R2)))), B4 = TG.build(R4, TG.suggest(R4).proposals);
+ok(B4.snippets.length && B4.snippets.every((x) => x.why === "notext"), "reopened copy (no YAML text): declared models are given to paste");
+
+// ---- nothing to propose
+const full = {
+  "dbt_project.yml": "name: p\n",
+  "models/s.yml": "version: 2\nmodels:\n  - name: stg_a\n    columns:\n      - name: a_id\n        tests: [unique, not_null]\n      - name: label\n",
+  "models/stg_a.sql": "select id as a_id, label from {{ source('s','a') }}",
+};
+ok(TG.suggest(P.analyze(f(full))).proposals.length === 0, "a project already tested everywhere gets no proposal");
+
+// ---- translations of the reasons
+I.setLang("fr");
+const missingFr = S.proposals.concat(S2.proposals).map((p) => p.reason).filter((r) => !I.FR[r]);
+ok(!missingFr.length, "every reason has a French translation" + (missingFr.length ? ": " + missingFr.join(" | ") : ""));
+const Bfr = TG.build(R, S.proposals.filter((p) => p.selected));
+ok(/# .*clé/.test(Bfr.files.find((x) => x.isNew).text), "the comments of the YAML follow the language");
+I.setLang("en");
+
+console.log(fail ? `\n${fail} FAILED` : "\nALL PASSED");
+process.exit(fail ? 1 : 0);
