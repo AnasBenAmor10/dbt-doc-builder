@@ -18,9 +18,9 @@ Everything runs **in your browser**. No install, no upload, no AI service: files
 ## Demo
 A 6-minute video (English, with voice-over and subtitles) on the sample project: loading a project, overview, sources, models and their SQL, model and column lineage, search, impact analysis, the test generator, comparing two versions, exports, the shared interactive HTML, the `target/` artifacts, recent projects, English / French and dark mode.
 
-[![Watch the demo (MP4, 6 min)](docs/demo/dbt-doc-builder-demo.jpg)](docs/demo/dbt-doc-builder-demo.mp4)
+https://github.com/user-attachments/assets/962b1d14-e11f-4f0b-995c-b2512aed5176
 
-[Watch the video (MP4)](docs/demo/dbt-doc-builder-demo.mp4) · [subtitles (SRT)](docs/demo/dbt-doc-builder-demo.srt)
+[subtitles (SRT)](docs/demo/dbt-doc-builder-demo.srt)
 
 ## Tour of the tool
 The screenshots below use the sample project in `sample_project/` (a fictional shop).
