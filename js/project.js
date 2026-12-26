@@ -148,7 +148,7 @@
     files.filter((f) => /\.ya?ml$/.test(f.path) && !/(^|\/)(dbt_project|packages|profiles|selectors|dependencies)\.ya?ml$/.test(f.path)).forEach((f) => {
       const y = yaml.parse(f.text);
       if (!y || typeof y !== "object") { warnings.push(`YAML not readable: ${f.path}`); return; }
-      if (Array.isArray(y.models) || Array.isArray(y.seeds) || Array.isArray(y.snapshots)) ymlTexts.set(f.path, f.text); // kept for the test generator, which adds lines to these files
+      if (Array.isArray(y.models) || Array.isArray(y.sources) || Array.isArray(y.seeds) || Array.isArray(y.snapshots)) ymlTexts.set(f.path, f.text); // kept for the test generator, which adds lines to these files
       if (/^\s*-?\s*data_tests\s*:/m.test(f.text)) testKeys.data_tests++;
       if (/^\s*-?\s*tests\s*:/m.test(f.text)) testKeys.tests++;
       const colsOf = (cols) => (Array.isArray(cols) ? cols : []).filter((c) => c && c.name).map((c) => ({

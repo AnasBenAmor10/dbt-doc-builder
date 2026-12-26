@@ -65,12 +65,15 @@ If a column reads a column that no longer exists in its input (renamed or remove
 ![Impact analysis](docs/screenshots/07-impact-analysis.png)
 
 ### 8. Test generator
-The *Test generator* tab (and a box on the Overview when tests are missing) counts the models and columns that have no test. **Generate tests** then proposes only tests that can catch a real problem, each with the reason it was proposed:
-- `unique` + `not_null` on probable keys: the incremental `unique_key`, a `generate_surrogate_key` column, the key of the only table the model reads (already tested unique), a column named after the model (`orders` → `order_id`, marked *probable*), or the column a `GROUP BY` groups on (`dbt_utils.unique_combination_of_columns` when it groups on several);
-- `relationships` when a column has the name of another model's key (the models it reads come first), but not on a plain copy of a column already checked against the same model;
+The *Test generator* tab (and a box on the Overview when tests are missing) counts the source tables, models and columns that have no test. **Generate tests** then proposes only tests that can catch a real problem, each with the reason it was proposed:
+- `unique` + `not_null` on probable keys: the incremental `unique_key`, a `generate_surrogate_key` column, a column named after the model or the table (`orders` → `order_id`, and the warehouse forms `id_order`, `cd_site`, `code_site`, `num_order`, marked *probable*), or the column a `GROUP BY` groups on (`dbt_utils.unique_combination_of_columns` when it groups on several);
+- on **source tables** too, under `sources:` in the file where each source is declared: their keys, and `relationships` between source tables (`to: source('raw', 'sites')`). A key that a model only copies from the table it reads (alone, or with joins that each meet one row on the key of the joined table) is tested once, where it starts, not again in every model;
+- `relationships` when a column has the name of the key of another model or source table (the ones it reads come first), but not on a plain copy of a column already checked;
 - `accepted_values` on a column when a `CASE` further down only knows some of its values (`case when status = 'placed' ...`): a new value would fall through the `CASE`. With an `ELSE`, the test is proposed but not chosen.
 
 Nothing is proposed on descriptive columns, on what the SQL already guarantees (the output of a `CASE`, `COALESCE(x, 0)`, a `COUNT`) or on what an existing test already covers. Ephemeral models are left out (dbt cannot test them).
+
+When no key can be recognised in a table or a model, the page lists them and lets you choose the key column: its tests are proposed, and the columns that point to it get a `relationships` test. It never says everything is tested when it simply found no key.
 
 **Kinds of tests**: tick the kinds you want to generate; only those are listed and written in the YAML. The recommended ones are ticked at first, with *Recommended*, *Choose all* and *Choose none* buttons. Each test can still be ticked or unticked on its own.
 - `unique`, `not_null`, `unique_combination_of_columns` (dbt_utils), `relationships`, `accepted_values`: as above.
@@ -79,6 +82,7 @@ Nothing is proposed on descriptive columns, on what the SQL already guarantees (
 
 Tick or untick each test, then download:
 - a new `models/_generated_tests.yml` for the models that have no YAML entry yet;
+- for source tables, the file where the source is declared, with the tests added under the table;
 - for the models already described in a YAML file, that same file with the new lines added (dbt refuses two entries for the same model). The lines already there are kept as they are, comments included; the page shows only the added lines, highlighted. Several files come as one `.zip`. If a file has a layout the page does not rewrite safely, the lines are shown to paste by hand.
 
 The YAML uses the key your project uses (`tests` or `data_tests`, else the one of your dbt version) and puts the test arguments under `arguments:` from dbt 1.10. Nothing is sent anywhere: it all runs in the browser.

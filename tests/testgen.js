@@ -17,7 +17,8 @@ ok(S.skipped.map((x) => x.model).sort().join() === "int_customer_orders,int_orde
 ok(!S.proposals.some((p) => p.model.startsWith("int_")), "no test proposed on an ephemeral model");
 ok(find(S, "fct_orders", "order_key", "unique") && find(S, "fct_orders", "order_key", "not_null"), "surrogate key gets unique + not_null");
 ok(!find(S, "fct_orders", "order_id", "unique") && !find(S, "stg_orders", "order_id", "not_null"), "existing tests are not proposed again");
-ok(find(S, "stg_products", "product_id", "unique") && find(S, "stg_products", "product_id", "unique").confidence === "medium", "key named after the model, marked probable");
+const srcFind = (s2, table, col, test) => s2.proposals.find((p) => p.isSource && p.model === table && p.column === col && p.test === test);
+ok(srcFind(S, "raw.products", "product_id", "unique") && srcFind(S, "raw.products", "product_id", "unique").confidence === "medium" && !find(S, "stg_products", "product_id", "unique"), "the key of stg_products (a plain select * of raw.products) is tested once, on the source table, marked probable");
 const rel = find(S, "stg_payments", "order_id", "relationships");
 ok(rel && rel.args.to === "ref('stg_orders')" && rel.args.field === "order_id", "foreign key to the key of another model");
 ok(!find(S, "stg_orders", "customer_id", "relationships"), "an existing relationships test is kept as it is");
@@ -123,9 +124,45 @@ const full = {
 };
 ok(TG.suggest(P.analyze(f(full))).proposals.length === 0, "a project already tested everywhere gets no proposal");
 
+// ---- keys named the warehouse way (ID_SITE, CD_SITE, NUM_INTERVENTION), uppercase SQL, no test anywhere
+const wh = {
+  "dbt_project.yml": "name: wh\n",
+  "models/src.yml": "version: 2\nsources:\n  - name: RAW\n    tables: [{name: SITE}, {name: EQUIPEMENT}, {name: INTERVENTION}, {name: MESURE}]\n",
+  "models/staging/stg_raw_site.sql": "SELECT CD_SITE, LB_SITE FROM {{ source('RAW', 'SITE') }}",
+  "models/staging/stg_raw_equipement.sql": "SELECT ID_EQUIPEMENT, CD_SITE, LB_EQUIPEMENT FROM {{ source('RAW', 'EQUIPEMENT') }}",
+  "models/staging/stg_raw_intervention.sql": "SELECT NUM_INTERVENTION, ID_EQUIPEMENT, CD_STATUT FROM {{ source('RAW', 'INTERVENTION') }}",
+  "models/staging/stg_raw_mesure.sql": "SELECT ID_EQUIPEMENT, DT_MESURE, VAL_MESURE FROM {{ source('RAW', 'MESURE') }}",
+  "models/marts/equipements.sql": "SELECT E.ID_EQUIPEMENT, E.LB_EQUIPEMENT, S.LB_SITE, E.CD_SITE FROM {{ ref('stg_raw_equipement') }} E LEFT JOIN {{ ref('stg_raw_site') }} S ON S.CD_SITE = E.CD_SITE",
+  "models/marts/interventions_equipement.sql": "SELECT I.NUM_INTERVENTION, I.ID_EQUIPEMENT, Q.LB_EQUIPEMENT FROM {{ ref('stg_raw_intervention') }} I JOIN {{ ref('equipements') }} Q ON I.ID_EQUIPEMENT = Q.ID_EQUIPEMENT",
+  "models/marts/equipements_par_site.sql": "SELECT S.CD_SITE, E.ID_EQUIPEMENT FROM {{ ref('stg_raw_site') }} S LEFT JOIN {{ ref('stg_raw_equipement') }} E ON E.CD_SITE = S.CD_SITE",
+};
+const RW = P.analyze(f(wh)), SW = TG.suggest(RW);
+const sf = (t, c, x) => srcFind(SW, t, c, x);
+ok(sf("RAW.SITE", "cd_site", "unique") && sf("RAW.EQUIPEMENT", "id_equipement", "unique") && sf("RAW.INTERVENTION", "num_intervention", "unique") && sf("RAW.SITE", "cd_site", "not_null"), "keys named CD_SITE, ID_EQUIPEMENT, NUM_INTERVENTION are recognised on the source tables");
+ok(sf("RAW.EQUIPEMENT", "cd_site", "relationships") && sf("RAW.EQUIPEMENT", "cd_site", "relationships").args.to === "source('RAW', 'SITE')" && sf("RAW.MESURE", "id_equipement", "relationships").args.to === "source('RAW', 'EQUIPEMENT')", "foreign keys between source tables point to source()");
+ok(!find(SW, "stg_raw_site", "cd_site", "unique") && !find(SW, "stg_raw_equipement", "cd_site", "relationships") && !SW.keyless.includes("stg_raw_site"), "a staging model that copies its source keeps its key without testing it again, and its foreign key is not checked twice");
+ok(!find(SW, "equipements", "id_equipement", "unique") && !SW.keyless.includes("equipements"), "a LEFT JOIN on the key of the joined table keeps the key of the first table (already tested there)");
+ok(!SW.keyless.includes("interventions_equipement"), "an inner join on the key of the joined table keeps it too, whichever side the key is written on");
+ok(find(SW, "equipements_par_site", "cd_site", "unique") && find(SW, "equipements_par_site", "cd_site", "unique").confidence === "medium" && find(SW, "equipements_par_site", "cd_site", "unique").reason.includes("named after"), "a join that may repeat rows does not carry a key: only the name hints at one, marked probable");
+ok(SW.keyless.includes("stg_raw_mesure") && SW.sourcesKeyless.includes("RAW.MESURE") && !find(SW, "stg_raw_mesure", "id_equipement", "unique"), "a table whose key cannot be found is listed, nothing is guessed");
+const SWk = TG.suggest(RW, { keys: new Map([["stg_raw_mesure", "dt_mesure"], ["source:RAW.MESURE", "dt_mesure"]]) });
+ok(find(SWk, "stg_raw_mesure", "dt_mesure", "unique") && !SWk.keyless.includes("stg_raw_mesure") && srcFind(SWk, "RAW.MESURE", "dt_mesure", "unique"), "a key chosen by the person gets its tests, on a model or a source table");
+ok(SW.proposals.every((p) => p.id === [p.isSource ? "source:" + p.model : p.model, p.column || "", p.test].join("|")) && new Set(SW.proposals.map((p) => p.id)).size === SW.proposals.length, "proposal ids stay the same when the key choices change");
+const BW = TG.build(RW, SW.proposals.filter((p) => p.selected)), srcFile = BW.files.find((x) => x.path === "models/src.yml");
+ok(!srcFile && BW.snippets.some((x) => x.isSource && x.why === "layout"), "a sources file written in flow style ([{name: SITE}]) is left alone: its lines are given to paste");
+const wh2 = Object.assign({}, wh, { "models/src.yml": "version: 2\nsources:\n  - name: RAW\n    tables:\n      - name: SITE\n        description: les sites\n      - name: EQUIPEMENT\n        columns:\n          - name: ID_EQUIPEMENT\n            description: id\n      - name: INTERVENTION\n      - name: MESURE\n" });
+const RW2 = P.analyze(f(wh2)), BW2 = TG.build(RW2, TG.suggest(RW2).proposals.filter((p) => p.selected)), syf = BW2.files.find((x) => x.path === "models/src.yml");
+const syy = syf && Y.parse(syf.text), tb = (n) => syy.sources[0].tables.find((x) => x.name === n);
+ok(syf && !syf.isNew && tb("SITE").description === "les sites" && tb("SITE").data_tests === undefined && JSON.stringify(tb("SITE").columns.find((c) => c.name === "cd_site").data_tests) === JSON.stringify(["unique", "not_null"]), "source tests are added under the table in its own sources file, the lines already there stay");
+ok(tb("EQUIPEMENT").columns.length === 2 && tb("EQUIPEMENT").columns.find((c) => c.name === "ID_EQUIPEMENT").description === "id" && tb("EQUIPEMENT").columns.find((c) => c.name === "cd_site").data_tests[0].relationships.to === "source('RAW', 'SITE')", "a declared column gets its tests in place, the foreign key points to source()");
+ok(!BW2.snippets.length && !BW2.files.some((x) => x.isNew && /sources:/.test(x.text)), "nothing to paste by hand, and no second declaration of a source in a new file");
+const keyless = { "dbt_project.yml": "name: k\n", "models/stg_a.sql": "SELECT X, Y FROM {{ source('s','a') }}" };
+const SK = TG.suggest(P.analyze(f(keyless)));
+ok(!SK.proposals.length && SK.keyless.join() === "stg_a", "no key found: nothing proposed, and the model is listed as keyless so the page does not say it is tested");
+
 // ---- translations of the reasons
 I.setLang("fr");
-const missingFr = S.proposals.concat(S2.proposals).map((p) => p.reason).filter((r) => !I.FR[r]);
+const missingFr = S.proposals.concat(S2.proposals, SW.proposals, SWk.proposals).map((p) => p.reason).filter((r) => !I.FR[r]);
 ok(!missingFr.length, "every reason has a French translation" + (missingFr.length ? ": " + missingFr.join(" | ") : ""));
 const Bfr = TG.build(R, S.proposals.filter((p) => p.selected));
 ok(/# .*clé/.test(Bfr.files.find((x) => x.isNew).text), "the comments of the YAML follow the language");
