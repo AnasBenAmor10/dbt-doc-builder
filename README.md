@@ -10,7 +10,7 @@ Give it a dbt project folder, get the documentation:
 - **Column lineage**: from raw source columns, through every intermediate model, up to the final models (graph, paths, CSV)
 - **Impact analysis**: what is upstream and downstream of a source, a model or a column, by level
 - **Compare two versions** of a project (what changed, what may break)
-- **Test generator**: finds the models and columns without tests and proposes dbt tests for them, each with its reason, as YAML to download
+- **Test generator**: finds the models and columns without tests and proposes the useful dbt tests for them, each with its reason, plus a choice of how column types are checked (dbt contract or one test per column), as YAML to download
 - **Exports**: coloured Excel workbook, Markdown, standalone HTML report, interactive HTML to share, JSON
 
 Everything runs **in your browser**. No install, no upload, no AI service: files never leave your PC, which makes it safe for client projects.
@@ -65,13 +65,19 @@ If a column reads a column that no longer exists in its input (renamed or remove
 ![Impact analysis](docs/screenshots/07-impact-analysis.png)
 
 ### 8. Test generator
-The *Test generator* tab (and a box on the Overview when tests are missing) counts the models and columns that have no test. **Generate tests** then proposes tests, each with the reason it was proposed:
-- `unique` + `not_null` on probable keys: the incremental `unique_key`, a `generate_surrogate_key` column, the key of the only table the model reads (already tested unique), a column named after the model (`orders` → `order_id`, marked *probable*), or the column a `GROUP BY` groups on;
-- `relationships` when a column has the name of another model's key (the models it reads come first);
-- `accepted_values` when a `CASE` or the parts of a `UNION` only return fixed values;
-- `not_null` on a `COALESCE` with a default value, and with `dbt_utils` (`accepted_range`, `unique_combination_of_columns`) for counts, row numbers and `GROUP BY` on several columns. When the project does not install `dbt_utils`, those are shown but not chosen.
+The *Test generator* tab (and a box on the Overview when tests are missing) counts the models and columns that have no test. **Generate tests** then proposes only tests that can catch a real problem, each with the reason it was proposed:
+- `unique` + `not_null` on probable keys: the incremental `unique_key`, a `generate_surrogate_key` column, the key of the only table the model reads (already tested unique), a column named after the model (`orders` → `order_id`, marked *probable*), or the column a `GROUP BY` groups on (`dbt_utils.unique_combination_of_columns` when it groups on several);
+- `relationships` when a column has the name of another model's key (the models it reads come first), but not on a plain copy of a column already checked against the same model;
+- `accepted_values` on a column when a `CASE` further down only knows some of its values (`case when status = 'placed' ...`): a new value would fall through the `CASE`. With an `ELSE`, the test is proposed but not chosen.
 
-Existing tests are never proposed again. Ephemeral models are left out (dbt cannot test them). Tick or untick each test, then download:
+Nothing is proposed on descriptive columns, on what the SQL already guarantees (the output of a `CASE`, `COALESCE(x, 0)`, a `COUNT`) or on what an existing test already covers. Ephemeral models are left out (dbt cannot test them).
+
+**Column types**: you choose how the types of the final models are checked.
+- *No type check*.
+- *dbt contract* (recommended): `data_type` on every column and `contract: enforced: true` on the model. dbt checks all the types when it builds the model and stops the build if one changes. It needs the real types (`target/catalog.json` or `data_type` already in the YAML) and the same columns in the YAML and the SQL; the page says which models cannot have one and why.
+- *One test per column*: `dbt_expectations.expect_column_values_to_be_of_type`, a failed test instead of a stopped build, one query per column. Not chosen when the project does not install `dbt_expectations`.
+
+Tick or untick each test, then download:
 - a new `models/_generated_tests.yml` for the models that have no YAML entry yet;
 - for the models already described in a YAML file, that same file with the new lines added (dbt refuses two entries for the same model). The lines already there are kept as they are, comments included; the page shows only the added lines, highlighted. Several files come as one `.zip`. If a file has a layout the page does not rewrite safely, the lines are shown to paste by hand.
 

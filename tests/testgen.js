@@ -21,11 +21,10 @@ ok(find(S, "stg_products", "product_id", "unique") && find(S, "stg_products", "p
 const rel = find(S, "stg_payments", "order_id", "relationships");
 ok(rel && rel.args.to === "ref('stg_orders')" && rel.args.field === "order_id", "foreign key to the key of another model");
 ok(!find(S, "stg_orders", "customer_id", "relationships"), "an existing relationships test is kept as it is");
-const av = find(S, "dim_customers", "customer_segment", "accepted_values");
-ok(av && av.args.values.join() === "loyal,standard", "CASE with fixed values gives accepted_values: " + (av && av.args.values));
-ok(find(S, "rpt_customer_activity", "activity_type", "accepted_values"), "UNION of constants gives accepted_values");
+ok(!S.proposals.some((p) => p.test === "accepted_values"), "no accepted_values on a CASE or UNION output: the SQL already guarantees them");
+ok(!S.proposals.some((p) => /accepted_range/.test(p.test)), "no range on a COUNT: it can never be negative anyway");
 ok(find(S, "rpt_revenue_monthly", null, "dbt_utils.unique_combination_of_columns") && find(S, "rpt_revenue_monthly", null, "dbt_utils.unique_combination_of_columns").args.combination_of_columns.join() === "revenue_month,country_name,customer_segment", "GROUP BY on several columns gives unique_combination_of_columns");
-ok(find(S, "rpt_revenue_monthly", "orders", "dbt_utils.accepted_range"), "count() gives a range starting at 0");
+ok(!S.proposals.some((p) => p.group !== "tests"), "no type check without catalog.json or declared types");
 ok(S.hasUtils, "dbt_utils is seen as available (the project calls dbt_utils.)");
 
 const B = TG.build(R, S.proposals.filter((p) => p.selected));
@@ -52,11 +51,10 @@ const files2 = {
 };
 const R2 = P.analyze(f(files2)), S2 = TG.suggest(R2);
 ok(find(S2, "stg_orders", "order_id", "not_null") && !find(S2, "stg_orders", "order_id", "unique"), "a key tested unique gets the missing not_null only");
-ok(find(S2, "stg_orders", "status", "accepted_values"), "CASE without ELSE still gives the values");
+ok(find(S2, "stg_orders", "status", "accepted_values") === undefined, "the CASE output itself gets no accepted_values");
 ok(find(S2, "stg_orders", "customer_id", "relationships") && find(S2, "stg_orders", "customer_id", "relationships").args.to === "ref('stg_customers')", "foreign key found by name");
 ok(find(S2, "fct_x", "x_id", "unique") && /unique_key/.test(find(S2, "fct_x", "x_id", "unique").reason), "incremental unique_key is a key");
-ok(find(S2, "fct_x", "amount", "not_null"), "COALESCE with a default gives not_null");
-ok(find(S2, "fct_x", "rn", "dbt_utils.accepted_range") && find(S2, "fct_x", "rn", "dbt_utils.accepted_range").args.min_value === 1 && find(S2, "fct_x", "rn", "dbt_utils.accepted_range").selected, "row_number gives a range from 1, chosen because dbt_utils is in packages.yml");
+ok(!find(S2, "fct_x", "amount", "not_null") && !find(S2, "fct_x", "rn", "dbt_utils.accepted_range"), "nothing on COALESCE(x, 0) or row_number(): the SQL guarantees them");
 const B2 = TG.build(R2, S2.proposals);
 ok(B2.key === "data_tests", "the project uses data_tests: the generated YAML does too");
 const sch = B2.files.find((x) => x.path === "models/schema.yml");
@@ -66,6 +64,43 @@ ok(sy.models.find((m) => m.name === "stg_orders").columns.find((c) => c.name ===
 ok(sch.text.includes("# the orders") && /data_tests:  # only one/.test(sch.text) && sch.lines.some((l) => l.del && /# only one/.test(l.s)), "comments kept, also the one after the rewritten flow line, which is shown as replaced");
 ok(sy.models.find((m) => m.name === "stg_customers").columns.find((c) => c.name === "customer_id").data_tests.join() === "unique,not_null", "a model with no columns: gets a columns: block");
 ok(B2.files.find((x) => x.isNew) && Y.parse(B2.files.find((x) => x.isNew).text).models.map((m) => m.name).join() === "fct_x", "a model without YAML goes in the new file");
+
+// ---- values a CASE expects, relationships already covered upstream
+const files6 = {
+  "dbt_project.yml": "name: p\n",
+  "models/stg_orders.sql": "select id as order_id, customer_id, status from {{ source('s','o') }}",
+  "models/stg_customers.sql": "select id as customer_id from {{ source('s','c') }}",
+  "models/fct_orders.sql": "select o.order_id, o.customer_id, case when o.status = 'placed' then 'open' when o.status in ('shipped', 'done') then 'closed' end as state, case o.status when 'placed' then 1 else 0 end as is_new from {{ ref('stg_orders') }} o",
+};
+const S6 = TG.suggest(P.analyze(f(files6)));
+const av = find(S6, "stg_orders", "status", "accepted_values");
+ok(av && av.args.values.join() === "placed,shipped,done" && av.confidence === "medium" && !av.selected, "a CASE downstream lists the values of the input column (with an ELSE: proposed but not chosen): " + (av && av.args.values));
+ok(!find(S6, "fct_orders", "state", "accepted_values"), "the CASE output is not tested");
+ok(find(S6, "stg_orders", "customer_id", "relationships") && !find(S6, "fct_orders", "customer_id", "relationships"), "a plain copy of a column already checked against the same model gets no second relationships test");
+const S7 = TG.suggest(P.analyze(f(Object.assign({}, files6, { "models/fct_orders.sql": "select o.order_id, case when o.status = 'placed' then 'open' when o.status = 'shipped' then 'closed' end as state from {{ ref('stg_orders') }} o" }))));
+ok(find(S7, "stg_orders", "status", "accepted_values") && find(S7, "stg_orders", "status", "accepted_values").selected, "a CASE without ELSE: the values are chosen");
+
+// ---- column types: contract or one test per column (needs types from catalog.json or the YAML)
+const files8 = {
+  "dbt_project.yml": "name: p\n",
+  "packages.yml": "packages:\n  - package: metaplane/dbt_expectations\n    version: 0.10.8\n",
+  "models/schema.yml": "version: 2\nmodels:\n  - name: fct_a\n    config:\n      materialized: table\n    columns:\n      - name: a_id\n        data_type: integer\n        tests: [unique]\n      - name: label\n        data_type: varchar\n  - name: fct_b\n    columns:\n      - name: b_id\n        data_type: integer\n      - name: gone\n        data_type: varchar\n",
+  "models/fct_a.sql": "select id as a_id, label from {{ source('s','a') }}",
+  "models/fct_b.sql": "select id as b_id from {{ source('s','b') }}",
+};
+const R8 = P.analyze(f(files8)), S8 = TG.suggest(R8);
+const ct = S8.proposals.find((p) => p.model === "fct_a" && p.test === "contract");
+ok(ct && ct.group === "contract" && ct.args.columns.map((c) => c.name + ":" + c.type).join() === "a_id:integer,label:varchar", "contract proposed on a final model whose column types are all known");
+ok(!S8.proposals.some((p) => p.model === "fct_b" && p.test === "contract") && S8.typesUnknown.some((x) => x.model === "fct_b" && x.notProduced), "no contract when the YAML lists a column the SQL does not produce");
+const tt = S8.proposals.filter((p) => p.group === "typetests" && p.model === "fct_a");
+ok(tt.length === 2 && tt.every((p) => p.selected && p.test === "dbt_expectations.expect_column_values_to_be_of_type"), "one type test per column, chosen because dbt_expectations is installed");
+const B8 = TG.build(R8, S8.proposals.filter((p) => p.group !== "typetests" && p.model === "fct_a"));
+const y8 = Y.parse(B8.files.find((x) => x.path === "models/schema.yml").text).models.find((m) => m.name === "fct_a");
+ok(y8.config.materialized === "table" && y8.config.contract.enforced === true && y8.columns.find((c) => c.name === "a_id").tests.join() === "unique,not_null", "contract added inside the existing config:, old settings and tests kept");
+ok(!B8.snippets.length, "the contract is written in the file, not given to paste");
+const R9 = P.analyze(f({ "dbt_project.yml": "name: p\n", "models/fct_c.sql": "select 1 as c_id", "models/s.yml": "version: 2\nmodels:\n  - name: fct_c\n    columns:\n      - name: c_id\n        data_type: int\n" }));
+const S9 = TG.suggest(R9);
+ok(S9.proposals.filter((p) => p.group === "typetests").every((p) => !p.selected), "without dbt_expectations, the type tests are shown but not chosen");
 
 // ---- dbt 1.10+ puts the arguments of a test under arguments:
 ok(!B2.nested && /\n {14}to: ref\('stg_customers'\)/.test(B2.files.find((x) => x.path === "models/schema.yml").text), "dbt 1.8: arguments stay at the top level of the test");

@@ -40,38 +40,33 @@
 
   /* ------------------------------------------------------- SQL fragments */
   const STR = "'(?:[^']|'')*'";
-  function caseLiterals(expr) { // case when ... then 'a' ... else 'b' end -> ["a","b"] (null when a branch is not a literal)
-    const e = String(expr || "").trim();
-    if (!/^case\b[\s\S]*\bend$/i.test(e)) return null;
-    if ((e.match(/\bcase\b/gi) || []).length !== 1) return null; // nested CASE: too uncertain
-    const outs = [...e.matchAll(/\b(then|else)\s+([\s\S]*?)(?=\s+\b(?:when|else|end)\b)/gi)].map((x) => x[2].trim());
-    if (!outs.length) return null;
-    const vals = [];
-    for (const o of outs) {
-      if (new RegExp("^" + STR + "$").test(o)) vals.push({ v: o.slice(1, -1).replace(/''/g, "'"), q: true });
-      else if (/^(true|false)$/i.test(o)) vals.push({ v: lc(o) === "true", q: false });
-      else if (/^null$/i.test(o)) continue;
-      else return null;
+  const strVal = (x) => x.trim().slice(1, -1).replace(/''/g, "'");
+  /* case status when 'a' then ... / case when status = 'a' then ... when status in ('b', 'c') then ... end:
+     the input column and the values the CASE knows (null when the CASE does something else) */
+  function caseMapping(c) {
+    const e = String(c.expr || "").trim();
+    if (!/^case\b[\s\S]*\bend$/i.test(e) || (e.match(/\bcase\b/gi) || []).length !== 1) return null;
+    const hasElse = /\belse\b/i.test(e) && !/\belse\s+null\s+end$/i.test(e);
+    let ref = null; const values = [];
+    const simple = e.match(/^case\s+([A-Za-z_][\w.]*)\s+when\b/i);
+    const whens = [...e.matchAll(/\bwhen\s+([\s\S]*?)\s+then\b/gi)].map((x) => x[1].trim());
+    if (!whens.length) return null;
+    for (const w of whens) {
+      let r, vals;
+      if (simple) { r = simple[1]; if (!new RegExp("^" + STR + "(\\s*,\\s*" + STR + ")*$").test(w)) return null; vals = w.split(/\s*,\s*(?=')/); }
+      else {
+        let m = w.match(new RegExp("^([A-Za-z_][\\w.]*)\\s*=\\s*(" + STR + ")$"));
+        if (m) { r = m[1]; vals = [m[2]]; }
+        else { m = w.match(new RegExp("^([A-Za-z_][\\w.]*)\\s+in\\s*\\(\\s*(" + STR + "(?:\\s*,\\s*" + STR + ")*)\\s*\\)$", "i")); if (!m) return null; r = m[1]; vals = m[2].split(/\s*,\s*(?=')/); }
+      }
+      r = lc(r.split(".").pop());
+      if (ref && ref !== r) return null;
+      ref = r; vals.forEach((v) => { const x = strVal(v); if (!values.includes(x)) values.push(x); });
     }
-    const kinds = new Set(vals.map((x) => x.q));
-    if (kinds.size !== 1) return null;
-    const seen = new Set(), out = [];
-    vals.forEach((x) => { const k = String(x.v); if (!seen.has(k)) { seen.add(k); out.push(x.v); } });
-    return { values: out, quote: vals[0].q };
+    const d = (c.deps || []).filter((x) => lc(x.col) === ref);
+    if (d.length !== 1 || !d[0].rel.startsWith("model:")) return null; // the column of a source: sources are not tested here yet
+    return { rel: d[0].rel.slice(6), col: d[0].col, values, hasElse };
   }
-  function unionLiterals(c) { // the same column is a different literal in each branch of a UNION
-    if (!Array.isArray(c.branches) || c.branches.length < 2) return null;
-    const vals = [];
-    for (const b of c.branches) {
-      const e = String(b.expr || "").trim();
-      if (!new RegExp("^" + STR + "$").test(e)) return null;
-      const v = e.slice(1, -1).replace(/''/g, "'"); if (!vals.includes(v)) vals.push(v);
-    }
-    return { values: vals, quote: true };
-  }
-  const coalesceDefault = (expr) => /^coalesce\s*\([\s\S]*,\s*('(?:[^']|'')*'|-?\d+(?:\.\d+)?|true|false|current_date|current_timestamp(?:\(\))?)\s*\)$/i.test(String(expr || "").trim());
-  const isCount = (expr) => /^count\s*\(/i.test(String(expr || "").trim());
-  const isRowNumber = (expr) => /^(row_number|rank|dense_rank)\s*\(\s*\)\s*over\b/i.test(String(expr || "").trim());
   const isSurrogate = (expr) => /\b(generate_surrogate_key|surrogate_key)\s*\(/i.test(String(expr || ""));
 
   /* ---------------------------------------------------------- the rules */
@@ -79,12 +74,14 @@
     const t = I().t;
     const models = result.models.filter((m) => m.kind === "model");
     const hasUtils = (result.project.packages || []).some((p) => /dbt_utils|dbt-utils/i.test(p)) || result.models.some((m) => /\bdbt_utils\./.test(m.sql || ""));
+    const hasExpect = (result.project.packages || []).some((p) => /dbt_expectations|dbt-expectations/i.test(p));
     const keys = new Map(); // model -> Map(col -> how the key was found)
-    const proposals = [], skipped = [], keyless = [];
+    const proposals = [], skipped = [], keyless = [], typesUnknown = [];
     let seq = 0;
     const add = (m, column, test, args, reason, vars, opts) => {
       opts = opts || {};
-      proposals.push({ id: "t" + (++seq), model: m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", selected: opts.selected !== false && !(opts.needs && !hasUtils) });
+      const has = opts.needs === "dbt_utils" ? hasUtils : opts.needs === "dbt_expectations" ? hasExpect : true;
+      proposals.push({ id: "t" + (++seq), model: m.name, column, test, args: args || {}, reason, vars: vars || {}, confidence: opts.confidence || "high", needs: opts.needs || "", group: opts.group || "tests", selected: opts.selected !== false && has });
     };
     const upstreamSet = (name) => { const seen = new Set(), st = [name]; while (st.length) { const m = result.modelMap.get(st.pop()); if (!m) continue; m.upstream.forEach((u) => { if (!seen.has(u)) { seen.add(u); st.push(u); } }); } return seen; };
     const uniqueTested = (rel, col) => {
@@ -150,9 +147,12 @@
       });
     });
 
-    /* 2. foreign keys, other columns */
+    /* 2. foreign keys and the values a CASE expects */
     const keyOwners = new Map(); // key column name -> [model]
     keys.forEach((k, name) => k.forEach((_, col) => { const n = lc(col); if (!keyOwners.has(n)) keyOwners.set(n, []); keyOwners.get(n).push({ model: name, col }); }));
+    const relOf = new Map(); // "model.col" -> target model of its relationships test (existing or proposed)
+    models.forEach((m) => m.columns.forEach((c) => (c.tests || []).forEach((t) => { if (base(t.name) === "relationships" && t.args && t.args.to) relOf.set(lc(m.name + "." + c.name), lc(String(t.args.to).replace(/^ref\(\s*['"](.*)['"]\s*\)$/, "$1"))); })));
+    const valuesFor = new Map(); // "model.col" of an input column -> { m, col, values: Set, closed }
     ordered.forEach((m) => {
       if (m.materialization === "ephemeral") return;
       const ex = existing(m), k = keys.get(m.name) || new Map(), up = upstreamSet(m.name);
@@ -168,28 +168,53 @@
             const below = (x) => upstreamSet(x.model).has(m.name); // the target is built from this model: a test there would point downstream
             const score = (x) => (up.has(x.model) ? 8 : 0) - (below(x) ? 6 : 0) + (layerOf(x) === m.layer ? 4 : 0) + (/^dim_/.test(x.model) ? 2 : 0) - result.modelMap.get(x.model).depth / 100;
             const best = cands.sort((a, b) => score(b) - score(a))[0];
-            add(m, c.name, "relationships", { to: `ref('${best.model}')`, field: best.col }, up.has(best.model) ? "{col} looks like a foreign key to {to}.{field}, the key of a model this one reads: every value should exist there." : "{col} looks like a foreign key to {to}.{field}, the key of that model: every value should exist there.", { col: c.name, to: best.model, field: best.col }, { confidence: up.has(best.model) ? "high" : "medium" });
+            // a plain copy of a column already checked against the same model would only repeat that test
+            const d = (c.deps || []).length === 1 && ["direct", "rename"].includes(c.kind) ? c.deps[0] : null;
+            const copied = d && d.rel.startsWith("model:") && relOf.get(lc(d.rel.slice(6) + "." + d.col)) === lc(best.model);
+            if (!copied) {
+              relOf.set(lc(m.name + "." + c.name), lc(best.model));
+              add(m, c.name, "relationships", { to: `ref('${best.model}')`, field: best.col }, up.has(best.model) ? "{col} looks like a foreign key to {to}.{field}, the key of a model this one reads: every value should exist there." : "{col} looks like a foreign key to {to}.{field}, the key of that model: every value should exist there.", { col: c.name, to: best.model, field: best.col }, { confidence: up.has(best.model) ? "high" : "medium" });
+            }
           }
         }
-        if (k.has(c.name)) return;
-        const lit = caseLiterals(c.expr) || unionLiterals(c);
-        if (lit && lit.values.length >= 2 && lit.values.length <= 25 && !ex.has(c.name, "accepted_values")) {
-          const args = { values: lit.values }; if (!lit.quote) args.quote = false;
-          add(m, c.name, "accepted_values", args, c.branches ? "Each part of the UNION gives {col} a fixed value: only {values} can appear." : "{col} is computed by a CASE that only returns {values}.", { col: c.name, values: lit.values.map((v) => (lit.quote ? `'${v}'` : String(v))).join(", ") });
-        }
-        if (coalesceDefault(c.expr) && !ex.has(c.name, "not_null")) add(m, c.name, "not_null", {}, "{col} is a COALESCE with a default value, so it should never be empty.", { col: c.name });
-        if ((isCount(c.expr) || isRowNumber(c.expr)) && !ex.has(c.name, "accepted_range")) {
-          const min = isCount(c.expr) ? 0 : 1;
-          add(m, c.name, "dbt_utils.accepted_range", { min_value: min }, isCount(c.expr) ? "{col} is a COUNT: it can never be negative." : "{col} is a row number: it starts at 1.", { col: c.name }, { needs: "dbt_utils" });
+        // a CASE that turns the values of an input column into something else lists the values it expects
+        const map = caseMapping(c);
+        if (map) {
+          const id = lc(map.rel + "." + map.col);
+          if (!valuesFor.has(id)) valuesFor.set(id, { rel: map.rel, col: map.col, values: [], closed: true, by: [] });
+          const v = valuesFor.get(id);
+          map.values.forEach((x) => { if (!v.values.includes(x)) v.values.push(x); });
+          v.closed = v.closed && !map.hasElse; v.by.push(m.name);
         }
       });
+    });
+    valuesFor.forEach((v) => {
+      const t2 = result.modelMap.get(v.rel); if (!t2 || t2.kind !== "model" || t2.materialization === "ephemeral") return;
+      const c = t2.columns.find((x) => lc(x.name) === lc(v.col)); if (!c || c.notProduced) return;
+      if (existing(t2).has(c.name, "accepted_values") || v.values.length < 2 || v.values.length > 25) return;
+      add(t2, c.name, "accepted_values", { values: v.values }, v.closed ? "{by} turns {col} into something else with a CASE that only knows {values}: another value would come out empty." : "{by} handles {values} of {col} in a CASE and puts the rest in its ELSE: check that no other value is expected.", { col: c.name, by: [...new Set(v.by)].join(", "), values: v.values.map((x) => `'${x}'`).join(", ") }, { confidence: v.closed ? "high" : "medium", selected: v.closed });
+    });
+
+    /* 3. column types: a dbt contract on the final models, or one test per column with dbt_expectations. The person chooses. */
+    const typeOf = (c) => c.catalogType || c.declaredType || "";
+    models.filter((m) => m.isFinal && ["table", "view", "incremental"].includes(m.materialization)).forEach((m) => {
+      const cols = m.columns.filter((c) => !c.notProduced);
+      if (!cols.length) return;
+      if (!m.contract && m.columns.some((c) => c.notProduced)) typesUnknown.push({ model: m.name, columns: m.columns.filter((c) => c.notProduced).map((c) => c.name), notProduced: true }); // a contract needs the YAML and the SQL to list the same columns
+      else if (!m.contract) {
+        const missing = cols.filter((c) => !typeOf(c));
+        if (!missing.length) add(m, null, "contract", { columns: cols.map((c) => ({ name: c.name, type: typeOf(c), declared: !!c.declaredType })) }, "Final model: a contract makes dbt check the type of its {n} columns at every build, and stop the build if one changes.", { n: cols.length }, { group: "contract" });
+        else typesUnknown.push({ model: m.name, columns: missing.map((c) => c.name) });
+      }
+      const ex = existing(m);
+      cols.forEach((c) => { const ty = typeOf(c); if (ty && !ex.has(c.name, "expect_column_values_to_be_of_type")) add(m, c.name, "dbt_expectations.expect_column_values_to_be_of_type", { column_type: ty }, "{col} is {type} in the warehouse: the test fails if the type changes.", { col: c.name, type: ty }, { group: "typetests", needs: "dbt_expectations" }); });
     });
 
     const eligible = models.filter((m) => m.materialization !== "ephemeral");
     const cols = eligible.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced).length, 0);
     const colsUntested = eligible.reduce((a, m) => a + m.columns.filter((c) => !c.notProduced && !(c.tests || []).length).length, 0);
     return {
-      proposals, skipped, keyless, hasUtils,
+      proposals, skipped, keyless, hasUtils, hasExpect, typesUnknown,
       summary: { models: models.length, eligible: eligible.length, modelsWithoutTests: models.filter((m) => modelTestCount(m) === 0).map((m) => m.name), columns: cols, columnsWithoutTests: colsUntested },
       t,
     };
@@ -216,19 +241,32 @@
     });
     return out;
   }
-  const group = (list) => { // model -> { model: [p], cols: Map(col -> [p]) }
+  const group = (list) => { // model -> { model: [p], cols: Map(col -> [p]), contract: p, types: Map(col -> data_type to write) }
     const g = new Map();
-    list.forEach((p) => { if (!g.has(p.model)) g.set(p.model, { model: [], cols: new Map() }); const e = g.get(p.model); if (!p.column) e.model.push(p); else { if (!e.cols.has(p.column)) e.cols.set(p.column, []); e.cols.get(p.column).push(p); } });
+    list.forEach((p) => {
+      if (!g.has(p.model)) g.set(p.model, { model: [], cols: new Map(), contract: null, types: new Map() });
+      const e = g.get(p.model), col = (n) => { if (!e.cols.has(n)) e.cols.set(n, []); return e.cols.get(n); };
+      if (p.test === "contract") { e.contract = p; p.args.columns.forEach((c) => { col(c.name); if (!c.declared) e.types.set(c.name, c.type); }); }
+      else if (!p.column) e.model.push(p);
+      else col(p.column).push(p);
+    });
     return g;
   };
+  const contractLines = (p, ind, withReason, t) => (withReason ? [sp(ind) + "# " + t(p.reason, p.vars).replace(/\s+/g, " ")] : []).concat([sp(ind) + "config:", sp(ind + 2) + "contract:", sp(ind + 4) + "enforced: true"]);
+  const typeLine = (ind, ty) => sp(ind) + "data_type: " + scalar(ty);
   function newFile(groups, key, t, withReason) {
     const out = ["version: 2", "", "models:"];
     groups.forEach((e, name) => {
       out.push("  - name: " + scalar(name));
+      if (e.contract) out.push(...contractLines(e.contract, 4, withReason, t));
       if (e.model.length) { out.push("    " + key + ":"); e.model.forEach((p) => out.push(...testLines(p, 6, withReason, t))); }
       if (e.cols.size) {
         out.push("    columns:");
-        e.cols.forEach((ps, col) => { out.push("      - name: " + scalar(col), "        " + key + ":"); ps.forEach((p) => out.push(...testLines(p, 10, withReason, t))); });
+        e.cols.forEach((ps, col) => {
+          out.push("      - name: " + scalar(col));
+          if (e.types.has(col)) out.push(typeLine(8, e.types.get(col)));
+          if (ps.length) { out.push("        " + key + ":"); ps.forEach((p) => out.push(...testLines(p, 10, withReason, t))); }
+        });
       }
     });
     return out.join("\n") + "\n";
@@ -283,19 +321,37 @@
       if (!it) { failed.push(name); continue; }
       let ok = true;
       const snapshot = L.map((x) => Object.assign({}, x));
-      if (e.model.length) ok = addTests(it.i, it.end, it.kInd, e.model) && ok;
+      const newCol = (dash, col, ps) => [sp(dash) + "- name: " + scalar(col)].concat(e.types.has(col) ? [typeLine(dash + 2, e.types.get(col))] : [], ps.length ? [sp(dash + 2) + key + ":"] : [], ...ps.map((p) => testLines(p, dash + 4, withReason, t)));
+      if (e.contract) { // config: contract: enforced: true, inside the config the model may already have
+        const cf = findKey(it.i, it.end, it.kInd, ["config"]);
+        if (!cf) insert(lastContent(it.i, it.end) + 1, contractLines(e.contract, it.kInd, withReason, t));
+        else if (cf.rest !== "") ok = false;
+        else {
+          const cEnd = blockEnd(cf.i, it.kInd, false);
+          let ci = it.kInd + 2; for (let i = cf.i + 1; i < cEnd; i++) if (content(i)) { ci = ind(L[i].s); break; }
+          if (findKey(cf.i + 1, cEnd, ci, ["contract"])) ok = false;
+          else insert(lastContent(cf.i, cEnd) + 1, [sp(ci) + "contract:", sp(ci + 2) + "enforced: true"]);
+        }
+      }
+      const it1 = ok && items(top + 1, blockEnd(top, 0, true)).find((x) => lc(x.name) === lc(name));
+      if (ok && e.model.length) ok = addTests(it1.i, it1.end, it1.kInd, e.model) && ok;
       for (const [col, ps] of e.cols) {
         if (!ok) break;
         const it2 = items(top + 1, blockEnd(top, 0, true)).find((x) => lc(x.name) === lc(name));
         const ck = findKey(it2.i, it2.end, it2.kInd, ["columns"]);
-        if (!ck) { insert(lastContent(it2.i, it2.end) + 1, [sp(it2.kInd) + "columns:", sp(it2.kInd + 2) + "- name: " + scalar(col), sp(it2.kInd + 4) + key + ":"].concat(...ps.map((p) => testLines(p, it2.kInd + 6, withReason, t)))); continue; }
+        if (!ck) { insert(lastContent(it2.i, it2.end) + 1, [sp(it2.kInd) + "columns:"].concat(newCol(it2.kInd + 2, col, ps))); continue; }
         if (ck.rest !== "") { ok = false; break; }
         const cEnd = blockEnd(ck.i, it2.kInd, true);
         const citems = items(ck.i + 1, cEnd);
         const ci = citems.find((x) => lc(x.name) === lc(col));
-        if (ci) { ok = addTests(ci.i, ci.end, ci.kInd, ps) && ok; continue; }
+        if (ci) {
+          if (ps.length) ok = addTests(ci.i, ci.end, ci.kInd, ps) && ok;
+          const ci2 = items(ck.i + 1, blockEnd(ck.i, it2.kInd, true)).find((x) => lc(x.name) === lc(col));
+          if (ok && e.types.has(col) && !findKey(ci2.i, ci2.end, ci2.kInd, ["data_type"])) insert(ci2.i + 1, [typeLine(ci2.kInd, e.types.get(col))]);
+          continue;
+        }
         const dash = citems.length ? citems[0].dash : it2.kInd + 2;
-        insert(lastContent(ck.i, cEnd) + 1, [sp(dash) + "- name: " + scalar(col), sp(dash + 2) + key + ":"].concat(...ps.map((p) => testLines(p, dash + 4, withReason, t))));
+        insert(lastContent(ck.i, cEnd) + 1, newCol(dash, col, ps));
       }
       if (!ok) { L = snapshot; failed.push(name); }
     }
@@ -315,12 +371,14 @@
       const keep = (x, y) => tests(x).every((tn) => tests(y).includes(tn));
       if (!keep(m, nm)) return false;
       for (const c of m.columns || []) { const nc = (nm.columns || []).find((x) => x && lc(x.name) === lc(c.name)); if (!nc || !keep(c, nc)) return false; }
-      ["description", "config"].forEach((k) => { if (JSON.stringify(m[k]) !== JSON.stringify(nm[k])) throw new Error("changed " + k); });
+      const noContract = (c) => { const x = Object.assign({}, c || {}); delete x.contract; return JSON.stringify(x); };
+      if (JSON.stringify(m.description) !== JSON.stringify(nm.description) || noContract(m.config) !== noContract(nm.config)) return false;
     }
     for (const [name, e] of groups) {
       const nm = find(b, name); if (!nm) return false;
       if (!e.model.every((p) => tests(nm).includes(p.test))) return false;
-      for (const [col, ps] of e.cols) { const nc = (nm.columns || []).find((x) => x && lc(x.name) === lc(col)); if (!nc || !ps.every((p) => tests(nc).includes(p.test))) return false; }
+      if (e.contract && !(nm.config && nm.config.contract && nm.config.contract.enforced === true)) return false;
+      for (const [col, ps] of e.cols) { const nc = (nm.columns || []).find((x) => x && lc(x.name) === lc(col)); if (!nc || !ps.every((p) => tests(nc).includes(p.test)) || (e.types.has(col) && !nc.data_type)) return false; }
     }
     return true;
   }
@@ -367,7 +425,7 @@
     return !!m && (+m[1] > major || (+m[1] === major && +m[2] >= minor));
   }
 
-  const api = { suggest, build, mergeInto, newFile, entityOf, singular, caseLiterals };
+  const api = { suggest, build, mergeInto, newFile, entityOf, singular, caseMapping };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.DbtDoc = root.DbtDoc || {};
   root.DbtDoc.testgen = api;

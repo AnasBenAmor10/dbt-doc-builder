@@ -335,14 +335,16 @@
         c.tests = y ? y.tests : [];
         if (c.dataType) c.typeOrigin = "sql cast";
         if (y && y.dataType && !c.dataType) { c.dataType = y.dataType; c.typeOrigin = "declared (YAML / manifest)"; }
+        if (y && y.dataType) c.declaredType = y.dataType;
         c.documented = !!(y && y.description);
-        if (!c.dataType && mf) { const cc = catTypes(n).get(c.name); if (cc) { c.dataType = cc; c.typeOrigin = "catalog"; } }
+        if (mf) { const cc = catTypes(n).get(c.name); if (cc) { c.catalogType = cc; if (!c.dataType) { c.dataType = cc; c.typeOrigin = "catalog"; } } } // the warehouse type is kept apart: the test generator writes it in contracts
         ycols.delete(c.name);
       });
       ycols.forEach((y) => {
         const viaStar = n.starBases && n.starBases.length ? n.starBases.map((b) => ({ rel: b, col: y.name, ambiguous: n.starBases.length > 1 || undefined })) : [];
-        const col = { name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" };
+        const col = { name: y.name, deps: viaStar, kind: viaStar.length ? "direct" : "unknown", expr: viaStar.length ? "* (via SELECT *)" : "", dataType: y.dataType, declaredType: y.dataType || undefined, description: y.description, tests: y.tests, documented: !!y.description, origin: "yml" };
         n.columns.push(col);
+        if (mf) { const cc = catTypes(n).get(col.name); if (cc) { col.catalogType = cc; if (!col.dataType) { col.dataType = cc; col.typeOrigin = "catalog"; } } }
         viaStar.forEach((d) => note(d.rel, d.col));
         if (!viaStar.length && n.kind !== "seed" && !(n.parsed && n.parsed.error) && !openLoops(n).length) { col.notProduced = true; n.warnings.push(`Column ${y.name} is declared in YAML but not produced by the SQL`); }
       });
@@ -455,7 +457,7 @@
       tableName: n.tableName, aliased: n.aliased, relationName: n.relationName, schema: n.dbSchema, database: n.dbName,
       tags: n.tagList, uniqueKey: (n.incremental && n.incremental.uniqueKey) || n.configAll.unique_key || "", incremental: n.incremental ? Object.assign({}, n.incremental, { effective: n.incremental.strategy || ADAPTER_DEFAULT[lc(mstat.adapter)] || "", isDefault: !n.incremental.strategy }) : null,
       columns: n.columns, upstream: n.upstream, upstreamSources: n.upstreamSources, downstream: n.downstream, feedsSources: n.feedsSources, isFinal: n.isFinal, depth: n.depth,
-      sql: n.sql, compiledSql: n.compiledSql || "", warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0, ymlFile: (n.yml && n.yml.file) || "",
+      sql: n.sql, compiledSql: n.compiledSql || "", warnings: n.warnings, tests: n.tests, joins: n.joins, hasStar: n.starBases.length > 0, ymlFile: (n.yml && n.yml.file) || "", contract: !!(n.configAll.contract && n.configAll.contract.enforced),
       transitiveDownstream: transitiveDown(n.name), transitiveUpstream: upInfo(n.name).models, upstreamSourceCount: upInfo(n.name).sources,
     })).sort((a, b) => a.depth - b.depth || a.name.localeCompare(b.name));
     const modelMap = new Map(models.map((m) => [m.name, m]));
